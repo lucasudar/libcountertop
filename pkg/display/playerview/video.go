@@ -133,7 +133,8 @@ func hurried(e gogui.EventCtx, p *videoplayer.Page, width int) bool {
 	}
 	switch ev.GesturePhase {
 	case gogui.GesturePhaseBegan:
-		if ev.CentroidX < float32(width)*fastShare || !p.Hurry(fastTimes) {
+		// With the controls up a hold is aimed at them, not at the video.
+		if p.Look().Shown || ev.CentroidX < float32(width)*fastShare || !p.Hurry(fastTimes) {
 			return false
 		}
 	case gogui.GesturePhaseChanged:
@@ -658,16 +659,16 @@ func (pv *Renderer) tempoButton(p *videoplayer.Page, tc videoplayer.Tempo) gogui
 	}
 	side := reach() * 1.8
 	return pv.options.UI.Presses.Pressable(gogui.Row, gogui.ContainerCfg{
-		ID:      "video-tempo",
-		Height:  side,
+		ID:       "video-tempo",
+		Height:   side,
 		MinWidth: side * 1.4,
-		Sizing:  gogui.FitFixed,
-		Color:   fill,
-		Radius:  gogui.RadiusLarge,
-		Padding: gogui.PaddingSmall,
-		HAlign:  gogui.HAlignCenter,
-		VAlign:  gogui.VAlignMiddle,
-		Content: []gogui.View{gogui.Label(tempoText(rate), ink)},
+		Sizing:   gogui.FitFixed,
+		Color:    fill,
+		Radius:   gogui.RadiusLarge,
+		Padding:  gogui.PaddingSmall,
+		HAlign:   gogui.HAlignCenter,
+		VAlign:   gogui.VAlignMiddle,
+		Content:  []gogui.View{gogui.Label(tempoText(rate), ink)},
 	}, func(e gogui.EventCtx) {
 		if held(p) {
 			e.Window.InvalidateLayout()
