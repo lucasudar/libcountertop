@@ -338,3 +338,27 @@ func (m marked) Marks() []videopage.Mark {
 	}
 	return out
 }
+
+// The speed button needs the card's tempo through the wrapper.
+func (m marked) tempo() (videopage.Tempo, bool) {
+	t, ok := m.Controls.(videopage.Tempo)
+	return t, ok
+}
+
+func (m marked) Tempo() float64 {
+	if t, ok := m.tempo(); ok {
+		return t.Tempo()
+	}
+	return 1
+}
+
+func (m marked) CanTempo() bool {
+	t, ok := m.tempo()
+	return ok && t.CanTempo()
+}
+
+func (m marked) SetTempo(rate float64) {
+	if t, ok := m.tempo(); ok {
+		t.SetTempo(rate)
+	}
+}
