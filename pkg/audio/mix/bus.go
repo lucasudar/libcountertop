@@ -28,9 +28,33 @@ type lane struct {
 	muted    bool
 	heard    time.Time
 	times    int
+	tempo    float64
 	channels int
 	fast     []int16
+	st       stretch
 }
+
+// unstretch hands what the stretcher holds back to the front of the queue, so nothing is
+// lost or played twice when the tempo goes back to normal.
+func (l *lane) unstretch() {
+	if held := l.st.held(); held != nil {
+		l.front(held)
+	}
+	l.st.reset()
+}
+
+// Take and Clear include what the stretcher holds.
+func (l *lane) Take() []int16 {
+	l.unstretch()
+	return l.Queue.Take()
+}
+
+func (l *lane) Clear() {
+	l.st.reset()
+	l.Queue.Clear()
+}
+
+func (l *lane) Len() int { return l.Queue.Len() + len(l.st.in) + len(l.st.out) }
 
 func (l *lane) level() float32 {
 	if l.muted {
@@ -40,9 +64,16 @@ func (l *lane) level() float32 {
 }
 
 func (l *lane) next(n int) []int16 {
-	if l.times <= 1 || l.channels < 1 {
+	if l.channels < 1 {
 		return l.Next(n)
 	}
+	if l.times <= 1 {
+		if l.tempo > 1 {
+			return l.stretched(n)
+		}
+		return l.Next(n)
+	}
+	l.unstretch()
 	raw := l.Next(n * l.times)
 	frames := len(raw) / (l.channels * l.times)
 	size := frames * l.channels
@@ -59,6 +90,29 @@ func (l *lane) next(n int) []int16 {
 			out[f*l.channels+c] = int16(sum / int32(l.times))
 		}
 	}
+	return out
+}
+
+func (l *lane) stretched(n int) []int16 {
+	s, ch := &l.st, l.channels
+	s.setup(ch)
+	want := need(l.tempo)
+	for len(s.out) < n {
+		if missing := want - len(s.in)/ch; missing > 0 {
+			s.in = append(s.in, l.Next(missing*ch)...)
+			if len(s.in)/ch < want {
+				break
+			}
+		}
+		s.step(l.tempo)
+	}
+	k := min(n, len(s.out))
+	if cap(l.fast) < k {
+		l.fast = make([]int16, k)
+	}
+	out := l.fast[:k]
+	copy(out, s.out)
+	s.out = s.out[:copy(s.out, s.out[k:])]
 	return out
 }
 
@@ -84,7 +138,11 @@ func (b *Bus) Push(s schema.Stream, samples []int16) { b.lane(s).Push(samples) }
 
 func (b *Bus) Overlay(s schema.Stream, samples []int16) { b.lane(s).Overlay(samples) }
 
-func (b *Bus) Take(s schema.Stream) []int16 { return b.lane(s).Take() }
+func (b *Bus) Take(s schema.Stream) []int16 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.held(s).Take()
+}
 
 func (b *Bus) Adjust(s schema.Stream, rewrite func([]int16)) { b.lane(s).Adjust(rewrite) }
 
@@ -96,9 +154,17 @@ func (b *Bus) Clear() {
 	}
 }
 
-func (b *Bus) ClearStream(s schema.Stream) { b.lane(s).Clear() }
+func (b *Bus) ClearStream(s schema.Stream) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.held(s).Clear()
+}
 
-func (b *Bus) StreamLen(s schema.Stream) int { return b.lane(s).Len() }
+func (b *Bus) StreamLen(s schema.Stream) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.held(s).Len()
+}
 
 func (b *Bus) Len() int {
 	b.mu.Lock()
@@ -121,6 +187,19 @@ func (b *Bus) SetSpeed(s schema.Stream, times, channels int) {
 	defer b.mu.Unlock()
 	l := b.held(s)
 	l.times, l.channels = max(times, 1), channels
+}
+
+// SetTempo plays a stream faster without raising its pitch; 1 is normal speed. A held
+// SetSpeed wins over it while it lasts.
+func (b *Bus) SetTempo(s schema.Stream, tempo float64, channels int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	l := b.held(s)
+	if tempo <= 1 {
+		l.unstretch()
+		tempo = 1
+	}
+	l.tempo, l.channels = tempo, channels
 }
 
 func (b *Bus) Gain(s schema.Stream) float32 {

@@ -620,6 +620,9 @@ func (pv *Renderer) videoTransport(
 			pv.options.UI.Presses.Button(fmt.Sprintf("video-%d", i), b.glyph, st, fill, do),
 		)
 	}
+	if tc, ok := c.(videoplayer.Tempo); ok && tc.CanTempo() {
+		buttons = append(buttons, pv.tempoButton(p, tc))
+	}
 	return gogui.Row(
 		gogui.ContainerCfg{
 			Sizing:  gogui.FitFit,
@@ -628,6 +631,39 @@ func (pv *Renderer) videoTransport(
 			Content: buttons,
 		},
 	)
+}
+
+// tempoButton shows the speed and steps to the next one on each press.
+func (pv *Renderer) tempoButton(p *videoplayer.Page, tc videoplayer.Tempo) gogui.View {
+	rate := tc.Tempo()
+	ink := gogui.CurrentTheme().TextStyleDef
+	ink.Color, ink.Size = videoInk, reach()*0.6
+	fill := gogui.Color{R: 0x2a, G: 0x2a, B: 0x2a, A: 0xff}
+	if rate > 1 {
+		ink.Color = gogui.CurrentTheme().Cfg.ColorBackground
+		fill = gogui.CurrentTheme().Cfg.ColorAccent
+	}
+	side := reach() * 1.8
+	return pv.options.UI.Presses.Pressable(gogui.Row, gogui.ContainerCfg{
+		ID:      "video-tempo",
+		Height:  side,
+		MinWidth: side * 1.4,
+		Sizing:  gogui.FitFixed,
+		Color:   fill,
+		Radius:  gogui.RadiusLarge,
+		Padding: gogui.PaddingSmall,
+		HAlign:  gogui.HAlignCenter,
+		VAlign:  gogui.VAlignMiddle,
+		Content: []gogui.View{gogui.Label(tempoText(rate), ink)},
+	}, func(e gogui.EventCtx) {
+		p.Linger()
+		tc.SetTempo(videoplayer.NextTempo(tc.Tempo()))
+		e.Window.InvalidateLayout()
+	})
+}
+
+func tempoText(rate float64) string {
+	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", rate), "0"), ".") + "×"
 }
 
 func nonEmpty(ss ...string) []string {

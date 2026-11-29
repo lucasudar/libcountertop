@@ -22,6 +22,14 @@ func (q *Queue) Push(samples []int16) {
 	q.pending = append(q.pending, samples...)
 }
 
+// front puts samples back ahead of what is queued.
+func (q *Queue) front(samples []int16) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.pending = append(append(make([]int16, 0, len(samples)+len(q.pending)), samples...),
+		q.pending...)
+}
+
 func (q *Queue) Overlay(samples []int16) {
 	q.mu.Lock()
 	defer q.mu.Unlock()

@@ -45,6 +45,7 @@ type Output struct {
 	lastSrc  playback.Source
 	lastAt   time.Duration
 	gain     float32
+	rate     float64
 	down     bool
 	sess     *playback.Session
 	note     string
@@ -265,6 +266,7 @@ func (o *Output) releaseLocked(src playback.Source) bool {
 	}
 	o.q.Drain()
 	o.q.Speed(1)
+	o.tempo(1)
 	return true
 }
 
@@ -888,6 +890,47 @@ func (c *card) Speed(times int) {
 	c.o.mu.Unlock()
 	if cur {
 		c.o.q.Speed(times)
+	}
+}
+
+// Tempoed is a Queue that can play faster without raising the pitch.
+type Tempoed interface{ Tempo(rate float64) }
+
+func (o *Output) tempo(rate float64) {
+	o.mu.Lock()
+	o.rate = rate
+	o.mu.Unlock()
+	if t, ok := o.q.(Tempoed); ok {
+		t.Tempo(rate)
+	}
+}
+
+// Tempo is the speed this video plays at.
+func (c *card) Tempo() float64 {
+	c.o.mu.Lock()
+	defer c.o.mu.Unlock()
+	if c.o.cur != c.p || c.o.rate == 0 {
+		return 1
+	}
+	return c.o.rate
+}
+
+// CanTempo tells whether the speed can change: the queue supports it and the video is not live.
+func (c *card) CanTempo() bool {
+	_, ok := c.o.q.(Tempoed)
+	return ok && c.fast(c.p.src.Showing())
+}
+
+// SetTempo plays this video at rate times normal speed until it ends.
+func (c *card) SetTempo(rate float64) {
+	if rate != 1 && !c.CanTempo() {
+		return
+	}
+	c.o.mu.Lock()
+	cur := c.o.cur == c.p
+	c.o.mu.Unlock()
+	if cur {
+		c.o.tempo(rate)
 	}
 }
 
