@@ -214,6 +214,8 @@ type Options struct {
 
 	Boards map[string]Board
 	Views  []func(shell.View) *Screen
+	// VideoLayers are drawn over the video page; see playerview.Dependencies.VideoLayers.
+	VideoLayers []func(w *gogui.Window, vw, vh int, shown bool) gogui.View
 }
 
 type App struct {
@@ -293,6 +295,7 @@ func New(o Options) *App {
 		Muted:            func() bool { return o.Volume.Muted(schema.StreamMedia) },
 		BluetoothSources: o.BluetoothSources,
 		Mini:             func() bool { return o.Settings().Media.Mini },
+		VideoLayers:      o.VideoLayers,
 	})
 	a.home = homeview.New(homeview.Dependencies{
 		Engine:          o.Home,

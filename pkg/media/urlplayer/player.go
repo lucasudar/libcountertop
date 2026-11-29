@@ -32,6 +32,8 @@ type Options struct {
 	Remote   Remote
 	Ready    func()
 	Finished func()
+	// Rewrite is handed to HLS streams; see hls.Options.Rewrite.
+	Rewrite func(ctx context.Context, url string, body []byte) []byte
 }
 
 type Remote interface {

@@ -1123,6 +1123,9 @@ features:
     _: Bluetooth-luidspreker
     hint: Afspelen vanaf een telefoon via Bluetooth
   title: Verbonden diensten
+  twitch:
+    _: Twitch
+    hint: Aanmelden, chat, advertenties en punten
 feedback:
   group:
     feedback: Feedbackgeluiden
@@ -2888,6 +2891,73 @@ tv:
   watch: Kijken op {{.TV}}
   watch_here: Hier kijken
   youtube: YouTube TV
+twitch:
+  app: Twitch
+  player: Speler
+  asking: Aanmeldcode ophalen…
+  browse: Ontdekken
+  following: Gevolgd
+  unreachable: Twitch is niet bereikbaar
+  viewers: '{{.N}} kijkers'
+  quality: Kwaliteit
+  points_claimed: '+{{.N}} kanaalpunten · {{.Total}}'
+  row:
+    followed: Nu live
+    top: Populaire streams
+  search:
+    _: Zoeken
+    hint: Zoek kanalen
+    channels: Kanalen
+  chat:
+    _: Chat
+    hint: Toont de livechat naast de stream
+    waiting: Wachten op chat…
+  adblock:
+    _: Advertenties blokkeren
+    hint: Haalt de advertenties weg die Twitch in livestreams plakt en speelt intussen een kopie zonder
+  points:
+    _: Kanaalpunten verzamelen
+    hint: Verdient punten voor kijken en opent de bonuskist
+  signin:
+    _: Aanmelden
+    again: Nieuwe code
+    expired: De code is verlopen
+    failed: Twitch niet bereikbaar om aan te melden
+    go: Ga op je telefoon of computer naar
+    enter: en voer in
+    hint: Meld je aan voor gevolgde kanalen en kanaalpunten; rondkijken kan ook zonder
+    title: Aanmelden bij Twitch
+    waiting: Wachten op goedkeuring…
+  user: Aangemeld als
+  sort:
+    _: 'Sorteren: {{.Name}}'
+    title: Titel
+    added: Datum toegevoegd
+    released: Releasedatum
+    rating: Waardering
+    played: Laatst bekeken
+    runtime: Speelduur
+  cantplay: Dit kan hier niet worden afgespeeld
+  empty: Hier is nog niets
+  episode: S{{.S}} A{{.E}}
+  fromstart: Vanaf het begin afspelen
+  home: Start
+  hours: '{{.N}} u'
+  hours_minutes: '{{.H}} u {{.M}} min'
+  categories: Categorieën
+  library: Bibliotheek
+  mark_unwatched: Markeren als niet gezien
+  mark_watched: Markeren als gezien
+  minutes: '{{.N}} min'
+  nothing: Niets gevonden
+  recommended: Aanbevolen
+  see_all: Alles tonen
+  shuffle: Willekeurig
+  subtitles: 'Ondertitels: {{.Name}}'
+  titles: '{{.N}} titels'
+  play: Afspelen
+  resume: Hervatten vanaf {{.Time}}
+  signout: Afmelden
 uisize:
   compact: Compact
   large: Groot

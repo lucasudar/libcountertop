@@ -1123,6 +1123,9 @@ features:
     _: Altoparlante Bluetooth
     hint: Riproduci da un telefono via Bluetooth
   title: Servizi connessi
+  twitch:
+    _: Twitch
+    hint: Accesso, chat, pubblicità e punti
 feedback:
   group:
     feedback: Suoni di feedback
@@ -2891,6 +2894,73 @@ tv:
   watch: Guarda su {{.TV}}
   watch_here: Guarda qui
   youtube: YouTube TV
+twitch:
+  app: Twitch
+  player: Lettore
+  asking: Richiesta del codice di accesso…
+  browse: Esplora
+  following: Seguiti
+  unreachable: Impossibile raggiungere Twitch
+  viewers: '{{.N}} spettatori'
+  quality: Qualità
+  points_claimed: '+{{.N}} punti canale · {{.Total}}'
+  row:
+    followed: In diretta ora
+    top: Dirette più viste
+  search:
+    _: Cerca
+    hint: Cerca canali
+    channels: Canali
+  chat:
+    _: Chat
+    hint: Mostra la chat accanto alla diretta
+    waiting: In attesa della chat…
+  adblock:
+    _: Blocca pubblicità
+    hint: Toglie la pubblicità che Twitch inserisce nelle dirette e intanto riproduce una copia senza
+  points:
+    _: Riscatta punti canale
+    hint: Accumula punti guardando e apre il forziere bonus
+  signin:
+    _: Accedi
+    again: Nuovo codice
+    expired: Il codice è scaduto
+    failed: Impossibile raggiungere Twitch per l’accesso
+    go: Dal telefono o dal computer vai su
+    enter: e inserisci
+    hint: Accedi per i canali seguiti e i punti canale; si può esplorare anche senza
+    title: Accedi a Twitch
+    waiting: In attesa di conferma…
+  user: Accesso come
+  sort:
+    _: 'Ordina: {{.Name}}'
+    title: Titolo
+    added: Data di aggiunta
+    released: Data di uscita
+    rating: Valutazione
+    played: Ultima visione
+    runtime: Durata
+  cantplay: Non è possibile riprodurlo qui
+  empty: Ancora niente qui
+  episode: S{{.S}} E{{.E}}
+  fromstart: Riproduci dall'inizio
+  home: Home
+  hours: '{{.N}} h'
+  hours_minutes: '{{.H}} h {{.M}} min'
+  minutes: '{{.N}} min'
+  categories: Categorie
+  library: Libreria
+  mark_unwatched: Segna come non visto
+  mark_watched: Segna come visto
+  recommended: Consigliati
+  see_all: Vedi tutto
+  shuffle: Casuale
+  subtitles: 'Sottotitoli: {{.Name}}'
+  titles: '{{.N}} titoli'
+  nothing: Nessun risultato
+  play: Riproduci
+  resume: Riprendi da {{.Time}}
+  signout: Esci
 uisize:
   compact: Compatta
   large: Grande

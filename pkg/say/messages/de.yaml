@@ -1123,6 +1123,9 @@ features:
     _: Bluetooth-Lautsprecher
     hint: Von einem Telefon über Bluetooth abspielen
   title: Verbundene Dienste
+  twitch:
+    _: Twitch
+    hint: Anmeldung, Chat, Werbung und Punkte
 feedback:
   group:
     feedback: Rückmeldetöne
@@ -2888,6 +2891,73 @@ tv:
   watch: Auf {{.TV}} ansehen
   watch_here: Hier ansehen
   youtube: YouTube TV
+twitch:
+  app: Twitch
+  player: Player
+  asking: Anmeldecode wird geholt…
+  browse: Entdecken
+  following: Gefolgt
+  unreachable: Twitch ist nicht erreichbar
+  viewers: '{{.N}} Zuschauer'
+  quality: Qualität
+  points_claimed: '+{{.N}} Kanalpunkte · {{.Total}}'
+  row:
+    followed: Jetzt live
+    top: Beliebte Livestreams
+  search:
+    _: Suche
+    hint: Kanäle suchen
+    channels: Kanäle
+  chat:
+    _: Chat
+    hint: Zeigt den Live-Chat neben dem Stream
+    waiting: Warte auf den Chat…
+  adblock:
+    _: Werbung blockieren
+    hint: Entfernt die Werbung, die Twitch in Livestreams einfügt, und spielt solange eine werbefreie Kopie
+  points:
+    _: Kanalpunkte sammeln
+    hint: Sammelt Punkte fürs Zuschauen und öffnet die Bonustruhe
+  signin:
+    _: Anmelden
+    again: Neuen Code holen
+    expired: Der Code ist abgelaufen
+    failed: Twitch für die Anmeldung nicht erreichbar
+    go: Öffne auf Handy oder Computer
+    enter: und gib ein
+    hint: Anmelden für gefolgte Kanäle und Kanalpunkte; Stöbern geht auch ohne
+    title: Bei Twitch anmelden
+    waiting: Warte auf Bestätigung…
+  user: Angemeldet als
+  sort:
+    _: 'Sortierung: {{.Name}}'
+    title: Titel
+    added: Hinzugefügt
+    released: Erscheinungsdatum
+    rating: Bewertung
+    played: Zuletzt gesehen
+    runtime: Laufzeit
+  cantplay: Das kann hier nicht abgespielt werden
+  empty: Hier ist noch nichts
+  episode: S{{.S}} E{{.E}}
+  fromstart: Von vorn abspielen
+  home: Start
+  hours: '{{.N}} Std.'
+  hours_minutes: '{{.H}} Std. {{.M}} Min.'
+  categories: Kategorien
+  library: Mediathek
+  mark_unwatched: Als ungesehen markieren
+  mark_watched: Als gesehen markieren
+  minutes: '{{.N}} Min.'
+  nothing: Nichts gefunden
+  recommended: Empfohlen
+  see_all: Alle anzeigen
+  shuffle: Zufällig
+  subtitles: 'Untertitel: {{.Name}}'
+  titles: '{{.N}} Titel'
+  play: Abspielen
+  resume: Fortsetzen ab {{.Time}}
+  signout: Abmelden
 uisize:
   compact: Kompakt
   large: Groß

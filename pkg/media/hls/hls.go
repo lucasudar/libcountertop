@@ -20,6 +20,8 @@ import (
 	"github.com/bluenviron/gohlslib/v2/pkg/playlist"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
+	mp4codecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
 	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
 	"github.com/tphakala/go-aac/pcm"
@@ -37,6 +39,9 @@ type Options struct {
 	From      time.Time
 	At        time.Duration
 	Resample  func(from int) func(stereo []int16) []int16
+	// Rewrite, when set, may change a media playlist before it is read, for example to drop
+	// segments a service stitched in. It gets the playlist's final URL.
+	Rewrite func(ctx context.Context, url string, body []byte) []byte
 }
 
 type Frame struct {
@@ -79,6 +84,9 @@ type Stream struct {
 	sps    []byte
 	pps    []byte
 	keyed  bool
+	// init and its URL describe fMP4 segments: tracks, codecs and time scales.
+	init    *fmp4.Init
+	initURL string
 }
 
 const (
@@ -271,6 +279,11 @@ func (s *Stream) follow(ctx context.Context, u string, video, audio bool) error 
 		}
 		p.playlist(time.Since(began))
 		u = final
+		if m.Map != nil {
+			if err := s.loadInit(ctx, u, m.Map.URI); err != nil {
+				return fmt.Errorf("hls: fmp4 init: %w", err)
+			}
+		}
 		s.mu.Lock()
 		if video {
 			s.ended = m.Endlist
@@ -721,6 +734,9 @@ func (s *Stream) media(ctx context.Context, u string) (*playlist.Media, string, 
 	if err != nil {
 		return nil, "", fmt.Errorf("hls: playlist: %w", err)
 	}
+	if s.o.Rewrite != nil {
+		body = s.o.Rewrite(ctx, final, body)
+	}
 	pl, err := playlist.Unmarshal(body)
 	if err != nil {
 		return nil, "", fmt.Errorf("hls: playlist: %w", err)
@@ -782,6 +798,8 @@ func (s *Stream) segment(data []byte, video, audio bool, wall time.Time) error {
 	switch {
 	case len(data) > 0 && data[0] == 0x47:
 		return s.transport(data, video, audio)
+	case s.init != nil && fragmented(data):
+		return s.fragment(data, video, audio)
 	case audio:
 		if video {
 			s.measured()
@@ -830,6 +848,99 @@ func (s *Stream) transport(data []byte, video, audio bool) error {
 			return err
 		}
 	}
+}
+
+// fragmented tells an fMP4 media segment by its first box.
+func fragmented(data []byte) bool {
+	if len(data) < 8 {
+		return false
+	}
+	switch string(data[4:8]) {
+	case "styp", "moof", "sidx", "prft", "emsg":
+		return true
+	}
+	return false
+}
+
+// loadInit reads an fMP4 initialization segment once per URL.
+func (s *Stream) loadInit(ctx context.Context, base, ref string) error {
+	u, err := resolve(base, ref)
+	if err != nil {
+		return err
+	}
+	if u == s.initURL {
+		return nil
+	}
+	data, _, err := s.get(ctx, u, segmentMost)
+	if err != nil {
+		return err
+	}
+	var in fmp4.Init
+	if err := in.Unmarshal(bytes.NewReader(data)); err != nil {
+		return err
+	}
+	for _, t := range in.Tracks {
+		if c, ok := t.Codec.(*mp4codecs.H264); ok {
+			s.sps, s.pps = c.SPS, c.PPS
+			s.size()
+		}
+	}
+	s.init, s.initURL = &in, u
+	slog.Debug("hls fmp4 init", "tracks", len(in.Tracks))
+	return nil
+}
+
+// fragment plays an fMP4 media segment: H.264 pictures and AAC sound, timed by each
+// track's own time scale.
+func (s *Stream) fragment(data []byte, video, audio bool) error {
+	var parts fmp4.Parts
+	if err := parts.Unmarshal(data); err != nil {
+		return err
+	}
+	pictured := false
+	for _, part := range parts {
+		for _, pt := range part.Tracks {
+			var track *fmp4.InitTrack
+			for _, t := range s.init.Tracks {
+				if t.ID == pt.ID {
+					track = t
+				}
+			}
+			if track == nil || track.TimeScale == 0 {
+				continue
+			}
+			scale := time.Duration(track.TimeScale)
+			at := func(t int64) time.Duration {
+				return time.Duration(t) * time.Second / scale
+			}
+			dts := int64(pt.BaseTime)
+			switch c := track.Codec.(type) {
+			case *mp4codecs.H264:
+				pictured = true
+				for _, sm := range pt.Samples {
+					if video {
+						if au, err := sm.GetH264(); err == nil {
+							s.picture(at(dts+int64(sm.PTSOffset)), au)
+						}
+					}
+					dts += int64(sm.Duration)
+				}
+			case *mp4codecs.MPEG4Audio:
+				for _, sm := range pt.Samples {
+					if audio {
+						if err := s.aac(c.Config, at(dts), [][]byte{sm.Payload}); err != nil {
+							return err
+						}
+					}
+					dts += int64(sm.Duration)
+				}
+			}
+		}
+	}
+	if video && !pictured {
+		s.measured()
+	}
+	return nil
 }
 
 func (s *Stream) packed(data []byte) error {

@@ -98,6 +98,11 @@ func (pv *Renderer) Video(w *gogui.Window, p *videoplayer.Page) gogui.View {
 	if look.Times > 1 {
 		layers = append(layers, pv.fast(look.Times))
 	}
+	for _, layer := range pv.options.VideoLayers {
+		if v := layer(w, vw, vh, look.Shown); v != nil {
+			layers = append(layers, v)
+		}
+	}
 
 	cfg := full
 	cfg.ID = "video"

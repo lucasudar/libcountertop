@@ -25,6 +25,7 @@ const (
 	AppPhotos     = "photos"
 	AppPlex       = "plex"
 	AppJellyfin   = "jellyfin"
+	AppTwitch     = "twitch"
 	AppRecipes    = "recipes"
 	AppThermostat = "thermostat"
 	AppTV         = "tv"

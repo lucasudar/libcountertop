@@ -1123,6 +1123,9 @@ features:
     _: Loa Bluetooth
     hint: Phát từ điện thoại qua Bluetooth
   title: Dịch vụ kết nối
+  twitch:
+    _: Twitch
+    hint: Đăng nhập, chat, quảng cáo và điểm
 feedback:
   group:
     feedback: Âm thanh phản hồi
@@ -2890,6 +2893,73 @@ tv:
   watch: Xem trên {{.TV}}
   watch_here: Xem ở đây
   youtube: YouTube TV
+twitch:
+  app: Twitch
+  player: Trình phát
+  asking: Đang lấy mã đăng nhập…
+  browse: Khám phá
+  following: Đang theo dõi
+  unreachable: Không kết nối được Twitch
+  viewers: '{{.N}} người xem'
+  quality: Chất lượng
+  points_claimed: '+{{.N}} điểm kênh · {{.Total}}'
+  row:
+    followed: Đang phát trực tiếp
+    top: Trực tiếp nổi bật
+  search:
+    _: Tìm kiếm
+    hint: Tìm kênh
+    channels: Kênh
+  chat:
+    _: Trò chuyện
+    hint: Hiện khung chat cạnh buổi phát
+    waiting: Đang chờ tin nhắn…
+  adblock:
+    _: Chặn quảng cáo
+    hint: Bỏ quảng cáo Twitch chèn vào buổi phát và phát bản không quảng cáo trong lúc đó
+  points:
+    _: Nhận điểm kênh
+    hint: Tích điểm khi xem và mở rương thưởng
+  signin:
+    _: Đăng nhập
+    again: Lấy mã mới
+    expired: Mã đã hết hạn
+    failed: Không kết nối được Twitch để đăng nhập
+    go: Trên điện thoại hoặc máy tính, mở
+    enter: và nhập
+    hint: Đăng nhập để xem kênh đang theo dõi và nhận điểm kênh; vẫn xem được khi chưa đăng nhập
+    title: Đăng nhập Twitch
+    waiting: Đang chờ xác nhận…
+  user: Đăng nhập với tên
+  sort:
+    _: 'Sắp xếp: {{.Name}}'
+    title: Tên
+    added: Ngày thêm
+    released: Ngày phát hành
+    rating: Đánh giá
+    played: Xem gần đây
+    runtime: Thời lượng
+  cantplay: Không thể phát nội dung này ở đây
+  empty: Chưa có gì ở đây
+  episode: S{{.S}} E{{.E}}
+  fromstart: Phát từ đầu
+  home: Trang chủ
+  hours: '{{.N}} giờ'
+  hours_minutes: '{{.H}} giờ {{.M}} phút'
+  categories: Thể loại
+  library: Thư viện
+  mark_unwatched: Đánh dấu chưa xem
+  mark_watched: Đánh dấu đã xem
+  minutes: '{{.N}} phút'
+  nothing: Không tìm thấy gì
+  recommended: Đề xuất
+  see_all: Xem tất cả
+  shuffle: Ngẫu nhiên
+  subtitles: 'Phụ đề: {{.Name}}'
+  titles: '{{.N}} tựa'
+  play: Phát
+  resume: Tiếp tục từ {{.Time}}
+  signout: Đăng xuất
 uisize:
   compact: Gọn
   large: Lớn
