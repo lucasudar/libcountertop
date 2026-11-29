@@ -915,50 +915,64 @@ func (s *Stream) fragment(data []byte, video, audio bool) error {
 		return err
 	}
 	pictured := false
-	for _, part := range parts {
-		for _, pt := range part.Tracks {
-			var track *fmp4.InitTrack
-			for _, t := range s.init.Tracks {
-				if t.ID == pt.ID {
-					track = t
-				}
-			}
-			if track == nil || track.TimeScale == 0 {
-				continue
-			}
-			scale := time.Duration(track.TimeScale)
-			at := func(t int64) time.Duration {
-				return time.Duration(t) * time.Second / scale
-			}
-			dts := int64(pt.BaseTime)
-			// A sample without its own duration and none in its fragment's header takes the
-			// track's default from the init segment, which the parser does not read.
-			if d := s.trex[pt.ID]; d > 0 {
-				for i := range pt.Samples {
-					if pt.Samples[i].Duration == 0 {
-						pt.Samples[i].Duration = d
+	// Pictures go first and sound after, as for a transport stream: the picture queue fills
+	// and waits for the clock, and the clock is the sound, so taking them part by part would
+	// starve the sound behind a waiting picture.
+	for _, pass := range []string{"video", "audio"} {
+		for _, part := range parts {
+			for _, pt := range part.Tracks {
+				var track *fmp4.InitTrack
+				for _, t := range s.init.Tracks {
+					if t.ID == pt.ID {
+						track = t
 					}
 				}
-			}
-			switch c := track.Codec.(type) {
-			case *mp4codecs.H264:
-				pictured = true
-				for _, sm := range pt.Samples {
-					if video {
-						if au, err := sm.GetH264(); err == nil {
-							s.picture(at(dts+int64(sm.PTSOffset)), au)
+				if track == nil || track.TimeScale == 0 {
+					continue
+				}
+				scale := time.Duration(track.TimeScale)
+				at := func(t int64) time.Duration {
+					// Whole seconds first: a microsecond time scale hours into a stream overflows
+					// t * time.Second.
+					d := time.Duration(t)
+					return d/scale*time.Second + d%scale*time.Second/scale
+				}
+				dts := int64(pt.BaseTime)
+				// A sample without its own duration and none in its fragment's header takes the
+				// track's default from the init segment, which the parser does not read.
+				if d := s.trex[pt.ID]; d > 0 {
+					for i := range pt.Samples {
+						if pt.Samples[i].Duration == 0 {
+							pt.Samples[i].Duration = d
 						}
 					}
-					dts += int64(sm.Duration)
 				}
-			case *mp4codecs.MPEG4Audio:
-				for _, sm := range pt.Samples {
-					if audio {
-						if err := s.aac(c.Config, at(dts), [][]byte{sm.Payload}); err != nil {
-							return err
-						}
+				switch c := track.Codec.(type) {
+				case *mp4codecs.H264:
+					pictured = true
+					if pass != "video" {
+						continue
 					}
-					dts += int64(sm.Duration)
+					for _, sm := range pt.Samples {
+						if video {
+							if au, err := sm.GetH264(); err == nil {
+								s.picture(at(dts+int64(sm.PTSOffset)), au)
+							}
+						}
+						dts += int64(sm.Duration)
+					}
+				case *mp4codecs.MPEG4Audio:
+					if pass != "audio" {
+						continue
+					}
+					for _, sm := range pt.Samples {
+						if audio {
+							if err := s.aac(c.Config, at(dts), [][]byte{sm.Payload}); err != nil {
+								return err
+							}
+						}
+						dts += int64(sm.Duration)
+					}
 				}
 			}
 		}

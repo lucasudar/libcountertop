@@ -25,7 +25,7 @@ type Tempo interface {
 }
 
 // Tempos are the speeds the speed button steps through.
-var Tempos = []float64{1, 1.25, 1.5, 1.75, 2, 2.25, 2.5}
+var Tempos = []float64{1, 1.25, 1.5, 1.75, 2}
 
 // NextTempo is the speed after rate, back to normal after the fastest.
 func NextTempo(rate float64) float64 {
