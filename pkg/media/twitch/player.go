@@ -59,6 +59,10 @@ type Player struct {
 	stopped func(Item)
 	// caps holds, per channel, the tallest picture Auto found the decoder keeps up with.
 	caps map[string]int
+	// upWait is how long a channel must play smoothly before Auto tries a better quality;
+	// it doubles each time a try fails. probing marks the play that is such a try.
+	upWait  map[string]time.Duration
+	probing map[string]bool
 }
 
 type playing struct {
@@ -70,6 +74,8 @@ type playing struct {
 	winAt                time.Time
 	winShown, winDropped int
 	stepping             bool
+	smoothSince          time.Time
+	probe                bool
 	cancel               context.CancelFunc
 	at                   time.Duration
 	ended                bool
@@ -79,7 +85,7 @@ type playing struct {
 
 func NewPlayer(o PlayerOptions, c *Client, choices func() Choices) *Player {
 	p := &Player{o: o, client: c, choices: choices, resumes: map[string]time.Duration{},
-		caps: map[string]int{}}
+		caps: map[string]int{}, upWait: map[string]time.Duration{}, probing: map[string]bool{}}
 	p.chat = &Chat{Changed: p.changed}
 	return p
 }
@@ -168,7 +174,8 @@ func (p *Player) start(it Item, from time.Duration, tries int) error {
 	p.blocker, p.quality = b, vs
 	ctx, cancel := context.WithCancel(context.Background())
 	now := &playing{item: it, cancel: cancel, tries: tries, from: from, height: v.Height,
-		auto: ch.Quality == "", began: time.Now()}
+		auto: ch.Quality == "", began: time.Now(), probe: p.probing[it.Login]}
+	delete(p.probing, it.Login)
 	p.playing = now
 	p.mu.Unlock()
 	if err := player.Load(media, from, true); err != nil {
@@ -200,6 +207,11 @@ const (
 	judgeEvery = 5 * time.Second
 	judgeLeast = 100
 	dropsMost  = 0.15
+	// Auto tries one quality up after playing this smoothly for upFirst, waiting twice as
+	// long after each failed try, up to upLongest.
+	dropsSmooth = 0.02
+	upFirst     = 2 * time.Minute
+	upLongest   = 30 * time.Minute
 )
 
 // played watches the decoder while Auto chooses: when it drops too many pictures, the
@@ -222,9 +234,19 @@ func (p *Player) played(shown, dropped int) {
 	}
 	ds, dd := shown-now.winShown, dropped-now.winDropped
 	now.winAt, now.winShown, now.winDropped = time.Now(), shown, dropped
-	if ds+dd < judgeLeast || float64(dd)/float64(ds+dd) <= dropsMost {
+	if ds+dd < judgeLeast {
 		p.mu.Unlock()
 		return
+	}
+	share := float64(dd) / float64(ds+dd)
+	if share <= dropsMost {
+		p.maybeUp(now, share)
+		p.mu.Unlock()
+		return
+	}
+	now.smoothSince = time.Time{}
+	if now.probe {
+		p.upWait[now.item.Login] = min(2*p.wait(now.item.Login), upLongest)
 	}
 	lower := 0
 	for _, v := range p.quality {
@@ -249,16 +271,53 @@ func (p *Player) played(shown, dropped int) {
 	})
 }
 
-// tallest is the picture height worth fetching: the screen's, within what the decoder takes.
-func (p *Player) tallest() int {
-	t := p.o.Tallest
-	if p.o.Target != nil {
-		if screen := p.o.Target().Tallest; screen > 0 && (t <= 0 || screen < t) {
-			t = screen
+func (p *Player) wait(login string) time.Duration {
+	if w := p.upWait[login]; w > 0 {
+		return w
+	}
+	return upFirst
+}
+
+// maybeUp tries the next better quality once the stream has played smoothly long enough;
+// p.mu is held.
+func (p *Player) maybeUp(now *playing, share float64) {
+	if share > dropsSmooth {
+		now.smoothSince = time.Time{}
+		return
+	}
+	if now.smoothSince.IsZero() {
+		now.smoothSince = time.Now()
+	}
+	login := now.item.Login
+	if time.Since(now.smoothSince) < p.wait(login) {
+		return
+	}
+	tallest, higher := p.tallest(), 0
+	for _, v := range p.quality {
+		if v.Height > now.height && (tallest <= 0 || v.Height <= tallest) &&
+			(higher == 0 || v.Height < higher) {
+			higher = v.Height
 		}
 	}
-	return t
+	if higher == 0 {
+		return
+	}
+	now.stepping = true
+	p.caps[login] = higher
+	p.probing[login] = true
+	it := now.item
+	slog.Info("twitch auto steps up", "channel", login, "to", higher, "after", p.wait(login))
+	safe.Go("twitch step up", func() {
+		if err := p.Play(it, 0); err != nil {
+			slog.Warn("twitch step up", "channel", login, "err", err)
+		}
+	})
 }
+
+// tallest is the picture height Auto may fetch: as much as the decoder takes. A sharper
+// source scaled down looks better than the screen's own size, and Auto steps down when the
+// decoder falls behind.
+func (p *Player) tallest() int { return p.o.Tallest }
 
 func (p *Player) rewrite(ctx context.Context, u string, body []byte) []byte {
 	p.mu.Lock()
