@@ -86,6 +86,7 @@ type Stream struct {
 	keyed  bool
 	// init and its URL describe fMP4 segments: tracks, codecs and time scales.
 	init    *fmp4.Init
+	trex    map[int]uint32
 	initURL string
 }
 
@@ -884,9 +885,26 @@ func (s *Stream) loadInit(ctx context.Context, base, ref string) error {
 			s.size()
 		}
 	}
-	s.init, s.initURL = &in, u
-	slog.Debug("hls fmp4 init", "tracks", len(in.Tracks))
+	s.init, s.initURL, s.trex = &in, u, trexDurations(data)
+	slog.Debug("hls fmp4 init", "tracks", len(in.Tracks), "default_durations", s.trex)
 	return nil
+}
+
+// trexDurations reads each track's default sample duration from the trex boxes of an
+// init segment: size, "trex", version and flags, track ID, description index, duration.
+func trexDurations(init []byte) map[int]uint32 {
+	out := map[int]uint32{}
+	for i := 4; i+24 <= len(init); i++ {
+		if string(init[i:i+4]) != "trex" {
+			continue
+		}
+		id := binary.BigEndian.Uint32(init[i+8:])
+		if d := binary.BigEndian.Uint32(init[i+16:]); d > 0 {
+			out[int(id)] = d
+		}
+		i += 23
+	}
+	return out
 }
 
 // fragment plays an fMP4 media segment: H.264 pictures and AAC sound, timed by each
@@ -913,6 +931,15 @@ func (s *Stream) fragment(data []byte, video, audio bool) error {
 				return time.Duration(t) * time.Second / scale
 			}
 			dts := int64(pt.BaseTime)
+			// A sample without its own duration and none in its fragment's header takes the
+			// track's default from the init segment, which the parser does not read.
+			if d := s.trex[pt.ID]; d > 0 {
+				for i := range pt.Samples {
+					if pt.Samples[i].Duration == 0 {
+						pt.Samples[i].Duration = d
+					}
+				}
+			}
 			switch c := track.Codec.(type) {
 			case *mp4codecs.H264:
 				pictured = true
