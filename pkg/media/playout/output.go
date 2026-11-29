@@ -878,7 +878,8 @@ func (c *card) CanSeek() bool {
 
 func (c *card) fast(s playback.Showing) bool {
 	_, ok := c.p.src.(playback.Fast)
-	return ok && s.Break == nil && s.LiveWithin == 0
+	// A stream with no length, such as a live channel, has nothing ahead to hurry into.
+	return ok && s.Break == nil && s.LiveWithin == 0 && s.Length > 0
 }
 
 func (c *card) Speed(times int) {
