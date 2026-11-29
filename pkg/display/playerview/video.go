@@ -149,6 +149,16 @@ func hurried(e gogui.EventCtx, p *videoplayer.Page, width int) bool {
 	return true
 }
 
+// held ends a hold-to-fast whose release a button caught: the finger was held on the
+// button, so the release only lets go of the fast speed and presses nothing.
+func held(p *videoplayer.Page) bool {
+	if p.Look().Times == 1 {
+		return false
+	}
+	p.Hurry(1)
+	return true
+}
+
 func tapped(e gogui.EventCtx) bool {
 	return e.Event != nil && e.Event.GestureType == gogui.GestureTap
 }
@@ -611,6 +621,9 @@ func (pv *Renderer) videoTransport(
 		} else {
 			act := b.do
 			do = func(gogui.EventCtx) {
+				if held(p) {
+					return
+				}
 				p.Linger()
 				act()
 			}
@@ -656,6 +669,10 @@ func (pv *Renderer) tempoButton(p *videoplayer.Page, tc videoplayer.Tempo) gogui
 		VAlign:  gogui.VAlignMiddle,
 		Content: []gogui.View{gogui.Label(tempoText(rate), ink)},
 	}, func(e gogui.EventCtx) {
+		if held(p) {
+			e.Window.InvalidateLayout()
+			return
+		}
 		p.Linger()
 		tc.SetTempo(videoplayer.NextTempo(tc.Tempo()))
 		e.Window.InvalidateLayout()
