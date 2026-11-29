@@ -266,6 +266,9 @@ func (pl Player) On(
 				}
 			}
 		}
+		if s.Played != nil && (int(pl.Shown) != rep.Shown || int(pl.Dropped) != rep.Dropped) {
+			s.Played(int(pl.Shown), int(pl.Dropped))
+		}
 		rep.Shown, rep.Dropped = int(pl.Shown), int(pl.Dropped)
 	}
 	feed := func(f videostream.Frame, flags uint32) (surface.Played, error) {

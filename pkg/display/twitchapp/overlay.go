@@ -141,9 +141,13 @@ func (a *App) sheetView(it twitch.Item) gogui.View {
 	var rows []gogui.View
 	if qs := s.Player().Qualities(); len(qs) > 1 {
 		rows = append(rows, gogui.Label(say.T("twitch.quality"), label))
-		var chips []gogui.View
+		chips := []gogui.View{a.chip("twitch-quality-auto", "", say.T("twitch.auto"),
+			c.Quality == "", func() {
+				s.Choose(func(t *schema.Twitch) { t.Quality = "" })
+				a.restart(it)
+			})}
 		for i, q := range qs {
-			on := q.Name == c.Quality || (c.Quality == "" && i == 0)
+			on := q.Name == c.Quality
 			chips = append(chips, a.chip("twitch-quality-"+itoa(i), "", q.Name, on, func() {
 				s.Choose(func(t *schema.Twitch) { t.Quality = q.Name })
 				a.restart(it)

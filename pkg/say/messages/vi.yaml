@@ -2895,6 +2895,7 @@ tv:
   youtube: YouTube TV
 twitch:
   app: Twitch
+  auto: Tự động
   player: Trình phát
   asking: Đang lấy mã đăng nhập…
   browse: Khám phá

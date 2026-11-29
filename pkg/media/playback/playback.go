@@ -76,6 +76,8 @@ type Picture struct {
 	Sparse        bool
 	Session       uint32
 	Sealed        func(context.Context) (data []byte, at time.Duration, crypt *cenc.Crypt, err error)
+	// Played, when set, hears the running count of pictures shown and dropped.
+	Played func(shown, dropped int)
 }
 
 type Live interface {

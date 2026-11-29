@@ -2910,6 +2910,7 @@ tv:
   youtube: YouTube TV
 twitch:
   app: Twitch
+  auto: Auto
   player: Player
   asking: Getting a sign-in code…
   browse: Browse

@@ -178,10 +178,11 @@ func (c *Client) Variants(ctx context.Context, it Item, player string) ([]Varian
 	return out, nil
 }
 
-// Pick chooses the quality called want, else the best one the decoder takes.
+// Pick chooses the quality called want, else the best one no taller than tallest (the
+// screen: a bigger picture only costs decoding and bandwidth).
 func Pick(vs []Variant, want string, tallest int) Variant {
 	for _, v := range vs {
-		if v.Name == want && (tallest <= 0 || v.Height <= tallest) {
+		if want != "" && v.Name == want {
 			return v
 		}
 	}

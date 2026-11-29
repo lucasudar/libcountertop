@@ -57,19 +57,29 @@ type Player struct {
 	choices func() Choices
 	quality []Variant
 	stopped func(Item)
+	// caps holds, per channel, the tallest picture Auto found the decoder keeps up with.
+	caps map[string]int
 }
 
 type playing struct {
 	item   Item
-	cancel context.CancelFunc
-	at     time.Duration
-	ended  bool
-	tries  int
-	from   time.Duration
+	height int
+	auto   bool
+	began  time.Time
+	// The drop window Auto judges by.
+	winAt                time.Time
+	winShown, winDropped int
+	stepping             bool
+	cancel               context.CancelFunc
+	at                   time.Duration
+	ended                bool
+	tries                int
+	from                 time.Duration
 }
 
 func NewPlayer(o PlayerOptions, c *Client, choices func() Choices) *Player {
-	p := &Player{o: o, client: c, choices: choices, resumes: map[string]time.Duration{}}
+	p := &Player{o: o, client: c, choices: choices, resumes: map[string]time.Duration{},
+		caps: map[string]int{}}
 	p.chat = &Chat{Changed: p.changed}
 	return p
 }
@@ -116,7 +126,13 @@ func (p *Player) start(it Item, from time.Duration, tries int) error {
 	if err != nil {
 		return err
 	}
-	v := Pick(vs, ch.Quality, p.o.Tallest)
+	tallest := p.tallest()
+	p.mu.Lock()
+	if c := p.caps[it.Login]; c > 0 && ch.Quality == "" && (tallest <= 0 || c < tallest) {
+		tallest = c
+	}
+	p.mu.Unlock()
+	v := Pick(vs, ch.Quality, tallest)
 	slog.Info("twitch play", "item", it.RatingKey, "quality", v.Name, "height", v.Height)
 	b := &Blocker{Block: ch.AdBlock && it.Type == "live"}
 	if b.Block {
@@ -145,12 +161,14 @@ func (p *Player) start(it Item, from time.Duration, tries int) error {
 			Ready:    p.changed,
 			Finished: p.finished,
 			Rewrite:  p.rewrite,
+			Played:   p.played,
 		})
 	}
 	player := p.player
 	p.blocker, p.quality = b, vs
 	ctx, cancel := context.WithCancel(context.Background())
-	now := &playing{item: it, cancel: cancel, tries: tries, from: from}
+	now := &playing{item: it, cancel: cancel, tries: tries, from: from, height: v.Height,
+		auto: ch.Quality == "", began: time.Now()}
 	p.playing = now
 	p.mu.Unlock()
 	if err := player.Load(media, from, true); err != nil {
@@ -175,6 +193,71 @@ func (p *Player) start(it Item, from time.Duration, tries int) error {
 	safe.Go("twitch follow", func() { p.follow(ctx, player, now) })
 	p.changed()
 	return nil
+}
+
+const (
+	settleTime = 4 * time.Second
+	judgeEvery = 5 * time.Second
+	judgeLeast = 100
+	dropsMost  = 0.15
+)
+
+// played watches the decoder while Auto chooses: when it drops too many pictures, the
+// stream steps down one quality, and the channel keeps that ceiling for the session.
+func (p *Player) played(shown, dropped int) {
+	p.mu.Lock()
+	now := p.playing
+	if now == nil || !now.auto || now.stepping || time.Since(now.began) < settleTime {
+		p.mu.Unlock()
+		return
+	}
+	if now.winAt.IsZero() || shown < now.winShown || dropped < now.winDropped {
+		now.winAt, now.winShown, now.winDropped = time.Now(), shown, dropped
+		p.mu.Unlock()
+		return
+	}
+	if time.Since(now.winAt) < judgeEvery {
+		p.mu.Unlock()
+		return
+	}
+	ds, dd := shown-now.winShown, dropped-now.winDropped
+	now.winAt, now.winShown, now.winDropped = time.Now(), shown, dropped
+	if ds+dd < judgeLeast || float64(dd)/float64(ds+dd) <= dropsMost {
+		p.mu.Unlock()
+		return
+	}
+	lower := 0
+	for _, v := range p.quality {
+		if v.Height > 0 && v.Height < now.height && v.Height > lower {
+			lower = v.Height
+		}
+	}
+	if lower == 0 {
+		p.mu.Unlock()
+		return
+	}
+	now.stepping = true
+	p.caps[now.item.Login] = lower
+	it := now.item
+	p.mu.Unlock()
+	slog.Info("twitch auto steps down", "channel", it.Login, "dropped", dd, "shown", ds,
+		"to", lower)
+	safe.Go("twitch step down", func() {
+		if err := p.Play(it, 0); err != nil {
+			slog.Warn("twitch step down", "channel", it.Login, "err", err)
+		}
+	})
+}
+
+// tallest is the picture height worth fetching: the screen's, within what the decoder takes.
+func (p *Player) tallest() int {
+	t := p.o.Tallest
+	if p.o.Target != nil {
+		if screen := p.o.Target().Tallest; screen > 0 && (t <= 0 || screen < t) {
+			t = screen
+		}
+	}
+	return t
 }
 
 func (p *Player) rewrite(ctx context.Context, u string, body []byte) []byte {
@@ -206,7 +289,7 @@ func (p *Player) backup(it Item, quality string) func(context.Context) (string, 
 					if err != nil || len(vs) == 0 {
 						continue
 					}
-					v := Pick(vs, quality, p.o.Tallest)
+					v := Pick(vs, quality, p.tallest())
 					url, at = v.URL, time.Now()
 					slog.Info("twitch ad stand-in", "channel", it.Login, "player", player,
 						"quality", v.Name)

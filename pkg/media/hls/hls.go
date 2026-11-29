@@ -822,10 +822,9 @@ func (s *Stream) transport(data []byte, video, audio bool) error {
 		case *tscodecs.H264:
 			pictured = true
 			if video {
-				r.OnDataH264(t, func(pts, _ int64, au [][]byte) error {
-					s.picture(ticks(pts), au)
-					return nil
-				})
+				// Pictures are cut from the elementary stream rather than taken per PES:
+				// some packagers (Twitch) start a PES in the middle of the previous frame.
+				s.pictures(data, t.PID)
 			}
 		case *tscodecs.MPEG4Audio:
 			if audio {
@@ -941,6 +940,103 @@ func (s *Stream) fragment(data []byte, video, audio bool) error {
 		s.measured()
 	}
 	return nil
+}
+
+// pictures reads one H.264 track of a transport stream segment. Each PES's PTS belongs to the
+// first access unit that starts in it, so bytes ahead of the first start code finish the
+// previous picture.
+func (s *Stream) pictures(data []byte, pid uint16) {
+	var (
+		pending []byte
+		at      int64
+		have    bool
+		pes     []byte
+		started bool
+	)
+	flush := func() {
+		if have && len(pending) > 0 {
+			var au h264.AnnexB
+			if err := au.Unmarshal(pending); err == nil && len(au) > 0 {
+				s.picture(ticks(at), au)
+			}
+		}
+		pending, have = nil, false
+	}
+	take := func(p []byte) {
+		ts, es, ok := pesPayload(p)
+		if !ok {
+			return
+		}
+		i := startCode(es)
+		if i < 0 {
+			pending = append(pending, es...)
+			return
+		}
+		pending = append(pending, es[:i]...)
+		if ts >= 0 {
+			flush()
+			pending, at, have = append(pending, es[i:]...), ts, true
+			return
+		}
+		pending = append(pending, es[i:]...)
+	}
+	for i := 0; i+188 <= len(data); i += 188 {
+		pkt := data[i : i+188]
+		if pkt[0] != 0x47 || (uint16(pkt[1]&0x1f)<<8|uint16(pkt[2])) != pid {
+			continue
+		}
+		off := 4
+		control := pkt[3] >> 4 & 3
+		if control&2 != 0 {
+			off += 1 + int(pkt[4])
+		}
+		if control&1 == 0 || off >= len(pkt) {
+			continue
+		}
+		if pkt[1]&0x40 != 0 {
+			if started {
+				take(pes)
+			}
+			pes, started = append(pes[:0], pkt[off:]...), true
+			continue
+		}
+		if started {
+			pes = append(pes, pkt[off:]...)
+		}
+	}
+	if started {
+		take(pes)
+	}
+	flush()
+}
+
+// pesPayload splits a PES packet into its PTS (-1 without one) and elementary stream bytes.
+func pesPayload(p []byte) (int64, []byte, bool) {
+	if len(p) < 9 || p[0] != 0 || p[1] != 0 || p[2] != 1 {
+		return 0, nil, false
+	}
+	end := 9 + int(p[8])
+	if end > len(p) {
+		return 0, nil, false
+	}
+	pts := int64(-1)
+	if p[7]&0x80 != 0 && len(p) >= 14 {
+		b := p[9:14]
+		pts = int64(b[0]>>1&7)<<30 | int64(b[1])<<22 | int64(b[2]>>1)<<15 | int64(b[3])<<7 |
+			int64(b[4]>>1)
+	}
+	return pts, p[end:], true
+}
+
+// startCode finds the first Annex B start code.
+func startCode(b []byte) int {
+	if i := bytes.Index(b, []byte{0, 0, 1}); i >= 0 {
+		if i > 0 && b[i-1] == 0 {
+			return i - 1
+		}
+		return i
+	}
+	return -1
 }
 
 func (s *Stream) packed(data []byte) error {

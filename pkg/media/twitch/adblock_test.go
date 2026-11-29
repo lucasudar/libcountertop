@@ -150,8 +150,8 @@ func TestVariantsReadTwitchMaster(t *testing.T) {
 	if v := Pick(vs[:2], "", 720); v.Name != "720p60" {
 		t.Fatalf("a 720p decoder got %s", v.Name)
 	}
-	if v := Pick(vs[:2], "720p60", 1080); v.Name != "720p60" {
-		t.Fatalf("the chosen quality is kept, got %s", v.Name)
+	if v := Pick(vs[:2], "1080p60 (source)", 720); v.Name != "1080p60 (source)" {
+		t.Fatalf("a quality picked by hand is kept, got %s", v.Name)
 	}
 }
 

@@ -282,6 +282,7 @@ func streamOf(ctx context.Context, pics playback.Pictures) (video.Stream, io.Clo
 				Height: uint32(p.Height),
 				Source: liveFrames{next: p.Next, size: p.Size},
 				Sparse: p.Sparse,
+				Played: p.Played,
 			}
 			return st, io.NopCloser(nil), nil
 		}

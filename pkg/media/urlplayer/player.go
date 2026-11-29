@@ -32,6 +32,8 @@ type Options struct {
 	Remote   Remote
 	Ready    func()
 	Finished func()
+	// Played hears the running count of pictures shown and dropped.
+	Played func(shown, dropped int)
 	// Rewrite is handed to HLS streams; see hls.Options.Rewrite.
 	Rewrite func(ctx context.Context, url string, body []byte) []byte
 }

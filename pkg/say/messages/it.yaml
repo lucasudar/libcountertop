@@ -2896,6 +2896,7 @@ tv:
   youtube: YouTube TV
 twitch:
   app: Twitch
+  auto: Automatica
   player: Lettore
   asking: Richiesta del codice di accesso…
   browse: Esplora
