@@ -19,7 +19,7 @@ import (
 const (
 	warmEvery   = 8 * time.Second
 	standBudget = 4 * time.Second
-	othersAfter = time.Second
+	settleWait  = 700 * time.Millisecond
 	refusedWait = 2 * warmEvery
 )
 
@@ -191,68 +191,72 @@ func clean(text string) bool {
 	return parse(text).usable()
 }
 
-// get returns a clean stand-in playlist within standBudget: first the kind that served
-// last, then, if it is not clean or is slow, all the others at once.
+// get returns a clean stand-in playlist within standBudget. All sessions are read at once
+// and the clean one reaching furthest into the stream wins: the sessions sit at different
+// distances behind the live edge, and one a few seconds behind the main playlist leaves
+// the player waiting on a segment it does not have yet.
 func (s *standIns) get(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, standBudget)
 	defer cancel()
-	s.mu.Lock()
-	first := s.last
-	s.mu.Unlock()
 
 	type answer struct {
 		i    int
 		text string
+		edge time.Time
 	}
-	found := make(chan answer, len(s.kinds))
-	missed := make(chan struct{}, len(s.kinds))
-	try := func(i int) {
-		text, err := s.list(ctx, i)
-		if err == nil && clean(text) {
-			found <- answer{i, text}
-			return
-		}
-		missed <- struct{}{}
-	}
-	safe.Go("twitch stand-in", func() { try(first) })
-	others := time.NewTimer(othersAfter)
-	defer others.Stop()
-	asked, left := false, 1
-	ask := func() {
-		if asked {
-			return
-		}
-		asked = true
-		for i := range s.kinds {
-			if i != first {
-				left++
-				safe.Go("twitch stand-in", func() { try(i) })
+	answers := make(chan answer, len(s.kinds))
+	for i := range s.kinds {
+		safe.Go("twitch stand-in", func() {
+			text, err := s.list(ctx, i)
+			if err != nil || !clean(text) {
+				answers <- answer{i: -1}
+				return
 			}
-		}
+			answers <- answer{i: i, text: text, edge: edge(text)}
+		})
 	}
-	for {
+	var best answer
+	best.i = -1
+	var settle <-chan time.Time
+	for left := len(s.kinds); left > 0; {
 		select {
-		case a := <-found:
-			s.mu.Lock()
-			changed := s.last != a.i
-			s.last = a.i
-			s.mu.Unlock()
-			if changed {
-				slog.Info("twitch ad stand-in", "channel", s.item.Login, "kind", s.kinds[a.i].String())
-			}
-			return a.text, nil
-		case <-missed:
+		case a := <-answers:
 			left--
-			ask()
-			if left == 0 {
-				return "", errNoBackup
+			if a.i >= 0 && (best.i < 0 || a.edge.After(best.edge)) {
+				best = a
 			}
-		case <-others.C:
-			ask()
+			if best.i >= 0 && settle == nil {
+				// A slow session must not hold the playlist up for long.
+				settle = time.After(settleWait)
+			}
+			continue
+		case <-settle:
 		case <-ctx.Done():
-			return "", errNoBackup
 		}
+		break
 	}
+	if best.i < 0 {
+		return "", errNoBackup
+	}
+	s.mu.Lock()
+	changed := s.last != best.i
+	s.last = best.i
+	s.mu.Unlock()
+	if changed {
+		slog.Info("twitch ad stand-in", "channel", s.item.Login, "kind", s.kinds[best.i].String(),
+			"edge", best.edge.Format(time.TimeOnly))
+	}
+	return best.text, nil
+}
+
+// edge is where a media playlist ends in stream time.
+func edge(text string) time.Time {
+	p := parse(text)
+	if n := len(p.segments); n > 0 {
+		last := p.segments[n-1]
+		return last.at.Add(time.Duration(last.dur * float64(time.Second)))
+	}
+	return time.Time{}
 }
 
 var errNoBackup = errors.New("twitch: no ad-free playlist")
