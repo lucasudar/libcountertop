@@ -84,7 +84,7 @@ func (s *standIns) warm() {
 		defer tick.Stop()
 		for {
 			for i := range s.kinds {
-				safe.Go("twitch stand-in warm", func() { _, _ = s.list(ctx, i) })
+				safe.Go("twitch stand-in warm", func() { _, _, _ = s.list(ctx, i) })
 			}
 			select {
 			case <-ctx.Done():
@@ -157,13 +157,14 @@ func (s *standIns) forget(i int, se *session) {
 }
 
 // list reads the media playlist of kind i in the quality being watched, or the nearest.
-func (s *standIns) list(ctx context.Context, i int) (string, error) {
+func (s *standIns) list(ctx context.Context, i int) (string, bool, error) {
 	vs, err := s.session(ctx, i)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	name, tallest := s.quality()
 	v := Pick(vs, name, tallest)
+	same := v.Name == name
 	text, code, err := s.client.fetchText(ctx, v.URL)
 	if err != nil {
 		// Only a refused URL ends the session: a network blip must not restart its ad.
@@ -174,9 +175,9 @@ func (s *standIns) list(ctx context.Context, i int) (string, error) {
 			}
 			s.mu.Unlock()
 		}
-		return "", err
+		return "", false, err
 	}
-	return text, nil
+	return text, same, nil
 }
 
 func sameVariants(a, b []Variant) bool {
@@ -203,16 +204,17 @@ func (s *standIns) get(ctx context.Context) (string, error) {
 		i    int
 		text string
 		edge time.Time
+		same bool
 	}
 	answers := make(chan answer, len(s.kinds))
 	for i := range s.kinds {
 		safe.Go("twitch stand-in", func() {
-			text, err := s.list(ctx, i)
+			text, same, err := s.list(ctx, i)
 			if err != nil || !clean(text) {
 				answers <- answer{i: -1}
 				return
 			}
-			answers <- answer{i: i, text: text, edge: edge(text)}
+			answers <- answer{i: i, text: text, edge: edge(text), same: same}
 		})
 	}
 	var best answer
@@ -222,7 +224,7 @@ func (s *standIns) get(ctx context.Context) (string, error) {
 		select {
 		case a := <-answers:
 			left--
-			if a.i >= 0 && (best.i < 0 || a.edge.After(best.edge)) {
+			if a.i >= 0 && (best.i < 0 || better(a.same, a.edge, best.same, best.edge)) {
 				best = a
 			}
 			if best.i >= 0 && settle == nil {
@@ -247,6 +249,15 @@ func (s *standIns) get(ctx context.Context) (string, error) {
 			"edge", best.edge.Format(time.TimeOnly))
 	}
 	return best.text, nil
+}
+
+// better prefers a stand-in in the quality being watched: a decoder switching between
+// 1080p and the 360p previews mid-stream can stall. Among equals, the freshest wins.
+func better(same bool, at time.Time, bestSame bool, bestAt time.Time) bool {
+	if same != bestSame {
+		return same
+	}
+	return at.After(bestAt)
 }
 
 // edge is where a media playlist ends in stream time.
