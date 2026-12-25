@@ -149,11 +149,6 @@ func (p mediaPlaylist) needsBackup() bool {
 	return ads > 0 && (late || live == 0)
 }
 
-func (p mediaPlaylist) clean() bool {
-	ads, live, _ := p.ads()
-	return ads == 0 && live > 0
-}
-
 // usable says a stand-in playlist can replace an ad: it has stream segments and no ad
 // starting or filling it. Leftover ad segments at its start are dropped by stripped.
 func (p mediaPlaylist) usable() bool {

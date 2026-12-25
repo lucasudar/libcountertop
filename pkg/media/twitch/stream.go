@@ -49,7 +49,12 @@ func (c *Client) token(ctx context.Context, it Item, player string) (access, err
 
 // tokenAs asks for one playback token: with the account or anonymously, and for a
 // platform when given (the query that honours platform needs its own hash).
-func (c *Client) tokenAs(ctx context.Context, it Item, player, platform string, user bool) (access, error) {
+func (c *Client) tokenAs(
+	ctx context.Context,
+	it Item,
+	player, platform string,
+	user bool,
+) (access, error) {
 	vod := it.Type == "vod"
 	login, id := it.Login, ""
 	if vod {

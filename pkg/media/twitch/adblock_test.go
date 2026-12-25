@@ -167,9 +167,10 @@ func TestChatLine(t *testing.T) {
 func TestALiveTitledSegmentInsideAStitchedAdRangeIsAnAd(t *testing.T) {
 	text := build(10, 0, "llll", "main")
 	at := base.Add(4 * time.Second)
-	text = strings.Replace(text, "#EXT-X-TWITCH-ELAPSED-SECS:100.0\n",
-		"#EXT-X-TWITCH-ELAPSED-SECS:100.0\n"+`#EXT-X-DATERANGE:ID="stitched-ad-9",CLASS="twitch-stitched-ad",`+
-			`START-DATE="`+at.Format(time.RFC3339Nano)+`",DURATION=4.0`+"\n", 1)
+	elapsed := "#EXT-X-TWITCH-ELAPSED-SECS:100.0\n"
+	ad := `#EXT-X-DATERANGE:ID="stitched-ad-9",CLASS="twitch-stitched-ad",` +
+		`START-DATE="` + at.Format(time.RFC3339Nano) + `",DURATION=4.0` + "\n"
+	text = strings.Replace(text, elapsed, elapsed+ad, 1)
 	p := parse(text)
 	if !p.needsBackup() || p.segments[1].ad() || !p.segments[2].ad() || !p.segments[3].ad() {
 		t.Fatalf("marks %v %v %v %v", p.segments[0].ad(), p.segments[1].ad(), p.segments[2].ad(),
@@ -191,7 +192,12 @@ func TestAnAllAdListRepeatsTheLastCleanOneBrieflyThenPlays(t *testing.T) {
 	now = now.Add(staleFor)
 	all := read(t, b.Rewrite(ctx, "", []byte(build(14, 4, "aaaa", "main"))))
 	if leaks != 1 || len(all.Segments) == 0 {
-		t.Fatalf("after %v the ad must play: %d segments, leaks %d", staleFor, len(all.Segments), leaks)
+		t.Fatalf(
+			"after %v the ad must play: %d segments, leaks %d",
+			staleFor,
+			len(all.Segments),
+			leaks,
+		)
 	}
 }
 
@@ -208,13 +214,19 @@ func TestAStartingAdWithoutStandInPlaysOnceTheStreamStopsMoving(t *testing.T) {
 	now = now.Add(stuckFor)
 	read(t, b.Rewrite(ctx, "", []byte(build(11, 1, "llaa", "main"))))
 	if leaks != 1 {
-		t.Fatalf("a stream with no new segments for %v must let the ad play, leaks %d", stuckFor, leaks)
+		t.Fatalf(
+			"a stream with no new segments for %v must let the ad play, leaks %d",
+			stuckFor,
+			leaks,
+		)
 	}
 }
 
 func TestAMasterPlaylistPassesUntouched(t *testing.T) {
 	master := "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://a/1.m3u8\n"
-	if got := string((&Blocker{Block: true}).Rewrite(context.Background(), "", []byte(master))); got != master {
+	if got := string(
+		(&Blocker{Block: true}).Rewrite(context.Background(), "", []byte(master)),
+	); got != master {
 		t.Fatalf("%q", got)
 	}
 }

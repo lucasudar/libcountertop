@@ -38,7 +38,12 @@ func (k kind) String() string {
 
 var (
 	signedKinds = []kind{{"autoplay", "android"}, {"picture-by-picture", "web"}}
-	anonKinds   = []kind{{"embed", ""}, {"popout", ""}, {"picture-by-picture", ""}, {"autoplay", ""}}
+	anonKinds   = []kind{
+		{"embed", ""},
+		{"popout", ""},
+		{"picture-by-picture", ""},
+		{"autoplay", ""},
+	}
 )
 
 type session struct {
@@ -66,7 +71,13 @@ func newStandIns(c *Client, it Item, quality func() (string, int)) *standIns {
 	if c.signedIn() {
 		kinds = append(append([]kind(nil), signedKinds...), anonKinds...)
 	}
-	return &standIns{client: c, item: it, kinds: kinds, quality: quality, sessions: map[int]*session{}}
+	return &standIns{
+		client:   c,
+		item:     it,
+		kinds:    kinds,
+		quality:  quality,
+		sessions: map[int]*session{},
+	}
 }
 
 // warm opens the sessions and keeps reading them until close.
@@ -135,7 +146,15 @@ func (s *standIns) session(ctx context.Context, i int) ([]Variant, error) {
 	se.vs, se.err, se.at = vs, err, time.Now()
 	close(se.pending)
 	if err != nil {
-		slog.Debug("twitch stand-in refused", "channel", s.item.Login, "kind", k.String(), "err", err)
+		slog.Debug(
+			"twitch stand-in refused",
+			"channel",
+			s.item.Login,
+			"kind",
+			k.String(),
+			"err",
+			err,
+		)
 		// A kind Twitch refuses is not asked for again right away.
 		time.AfterFunc(refusedWait, func() { s.forget(i, se) })
 		select {
