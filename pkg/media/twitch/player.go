@@ -2,6 +2,7 @@ package twitch
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -18,6 +19,9 @@ const (
 	watchEvery = time.Second
 	reloads    = 3
 	resumeEdge = 15 * time.Second
+	// A live picture that stops moving this long, not paused, is reloaded: nothing else
+	// notices a decoder or a playlist stuck on an ad switch.
+	frozenFor = 10 * time.Second
 )
 
 type PlayerOptions struct {
@@ -75,6 +79,8 @@ type playing struct {
 	ended                bool
 	tries                int
 	from                 time.Duration
+	shown                int
+	shownAt              time.Time
 }
 
 func (n *playing) position() time.Duration {
@@ -238,6 +244,9 @@ const (
 func (p *Player) played(shown, dropped int) {
 	p.mu.Lock()
 	now := p.playing
+	if now != nil && shown != now.shown {
+		now.shown, now.shownAt = shown, time.Now()
+	}
 	if now == nil || !now.auto || now.stepping || time.Since(now.began) < settleTime {
 		p.mu.Unlock()
 		return
@@ -348,6 +357,8 @@ func (p *Player) rewrite(ctx context.Context, u string, body []byte) []byte {
 	}
 	return b.Rewrite(ctx, u, body)
 }
+
+var errFrozen = errors.New("twitch: the picture stopped moving")
 
 // standIn returns the ad stand-in for a channel, keeping its warm sessions across reloads
 // of the same channel.
@@ -479,17 +490,30 @@ func (p *Player) follow(ctx context.Context, player *urlplayer.Player, now *play
 			return
 		case <-tick.C:
 		}
-		if err := player.Failed(); err != nil {
+		err := player.Failed()
+		if err == nil && seen && now.item.Type == "live" && !player.Paused() {
+			p.mu.Lock()
+			still := !now.shownAt.IsZero() && time.Since(now.shownAt) > frozenFor
+			p.mu.Unlock()
+			if still {
+				err = errFrozen
+			}
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
 			slog.Warn("twitch play", "item", now.item.RatingKey, "err", err)
-			if now.item.Type == "live" && now.tries < reloads {
+			tries := now.tries
+			if time.Since(now.began) > time.Minute {
+				tries = 0 // a stream that played a while is not failing to start
+			}
+			if now.item.Type == "live" && tries < reloads {
 				p.mu.Lock()
 				p.playing = nil
 				p.mu.Unlock()
 				now.cancel()
-				if err := p.start(now.item, 0, now.tries+1); err == nil {
+				if err := p.start(now.item, 0, tries+1); err == nil {
 					return
 				}
 			}
