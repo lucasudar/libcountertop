@@ -40,6 +40,9 @@ const (
 	claimHash  = "46aaeebe02c99afdf4fc97c7c0cba964124bf6b0af229395f1f6d1feed05b3d0"
 	tvConsumer = "tv; lg_web_tv/sst-8414cf5"
 
+	// The same PlaybackAccessToken query in the form that honours (and needs) platform.
+	platformHash = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9"
+
 	callTime  = 10 * time.Second
 	replyMost = 8 << 20
 	pageSize  = 24

@@ -16,10 +16,8 @@ const (
 	HLSType      = "application/vnd.apple.mpegurl"
 	playlistMost = 1 << 20
 
-	// Twitch stitches a preroll into the web site's player type; these come without it.
-	mainPlayer   = "popout"
-	backupPlayer = "embed"
-	lastPlayer   = "picture-by-picture"
+	// Twitch stitches a preroll into the web site's player type; popout comes without it.
+	mainPlayer = "popout"
 )
 
 type Variant struct {
@@ -34,48 +32,55 @@ type access struct {
 }
 
 func (c *Client) token(ctx context.Context, it Item, player string) (access, error) {
-	vod := it.Type == "vod"
-	login, id := it.Login, ""
-	if vod {
-		login, id = "", it.Key
-	}
-	body := []persisted{operation("PlaybackAccessToken", tokenHash, map[string]any{
-		"isLive": !vod, "isVod": vod, "login": login, "vodID": id, "playerType": player,
-	})}
-	var r []struct {
-		Data struct {
-			Stream *access `json:"streamPlaybackAccessToken"`
-			Video  *access `json:"videoPlaybackAccessToken"`
-		}
-	}
-	try := func(user bool) (access, error) {
-		r = nil
-		if err := c.gql(ctx, body, user, nil, &r); err != nil {
-			return access{}, err
-		}
-		if len(r) > 0 {
-			if t := r[0].Data.Stream; t != nil && t.Value != "" {
-				return *t, nil
-			}
-			if t := r[0].Data.Video; t != nil && t.Value != "" {
-				return *t, nil
-			}
-		}
-		return access{}, ErrEmpty
-	}
 	if c.signedIn() {
-		if t, err := try(true); err == nil {
+		if t, err := c.tokenAs(ctx, it, player, "", true); err == nil {
 			return t, nil
 		}
 	}
-	t, err := try(false)
-	if err != nil && vod {
+	t, err := c.tokenAs(ctx, it, player, "", false)
+	if err != nil && it.Type == "vod" {
 		return access{}, ErrSubOnly
 	}
 	if err != nil {
 		return access{}, ErrOffline
 	}
 	return t, nil
+}
+
+// tokenAs asks for one playback token: with the account or anonymously, and for a
+// platform when given (the query that honours platform needs its own hash).
+func (c *Client) tokenAs(ctx context.Context, it Item, player, platform string, user bool) (access, error) {
+	vod := it.Type == "vod"
+	login, id := it.Login, ""
+	if vod {
+		login, id = "", it.Key
+	}
+	vars := map[string]any{
+		"isLive": !vod, "isVod": vod, "login": login, "vodID": id, "playerType": player,
+	}
+	hash := tokenHash
+	if platform != "" {
+		vars["platform"], hash = platform, platformHash
+	}
+	body := []persisted{operation("PlaybackAccessToken", hash, vars)}
+	var r []struct {
+		Data struct {
+			Stream *access `json:"streamPlaybackAccessToken"`
+			Video  *access `json:"videoPlaybackAccessToken"`
+		}
+	}
+	if err := c.gql(ctx, body, user, nil, &r); err != nil {
+		return access{}, err
+	}
+	if len(r) > 0 {
+		if t := r[0].Data.Stream; t != nil && t.Value != "" {
+			return *t, nil
+		}
+		if t := r[0].Data.Video; t != nil && t.Value != "" {
+			return *t, nil
+		}
+	}
+	return access{}, ErrEmpty
 }
 
 func usher(it Item, t access) string {
@@ -154,6 +159,10 @@ func (c *Client) Variants(ctx context.Context, it Item, player string) ([]Varian
 		}
 		return nil, err
 	}
+	return c.master(ctx, it, t)
+}
+
+func (c *Client) master(ctx context.Context, it Item, t access) ([]Variant, error) {
 	text, code, err := c.fetchText(ctx, usher(it, t))
 	switch {
 	case (code == http.StatusForbidden || code == http.StatusNotFound) && it.Type == "vod":

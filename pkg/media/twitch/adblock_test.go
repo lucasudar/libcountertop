@@ -22,7 +22,7 @@ func build(seq int, start int, kinds, host string) string {
 		if k == 'a' {
 			title = "Amazon|123.0"
 			fmt.Fprintf(&b, `#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",`+
-				`START-DATE="%s",DURATION=30.0`+"\n", at.Format(time.RFC3339Nano))
+				`START-DATE="%s",DURATION=2.0`+"\n", at.Format(time.RFC3339Nano))
 		}
 		fmt.Fprintf(&b, "#EXT-X-PROGRAM-DATE-TIME:%s\n#EXTINF:2.000,%s\nhttps://%s/s%d.ts\n",
 			at.Format(time.RFC3339Nano), title, host, start+i)
@@ -161,5 +161,60 @@ func TestChatLine(t *testing.T) {
 	me, _ := privmsg("@color=#FF7F50;display-name=x :x!x@x PRIVMSG #c :\x01ACTION waves\x01")
 	if !me.Action || me.Text != "waves" || me.Color != "#FF7F50" {
 		t.Fatalf("%+v", me)
+	}
+}
+
+func TestALiveTitledSegmentInsideAStitchedAdRangeIsAnAd(t *testing.T) {
+	text := build(10, 0, "llll", "main")
+	at := base.Add(4 * time.Second)
+	text = strings.Replace(text, "#EXT-X-TWITCH-ELAPSED-SECS:100.0\n",
+		"#EXT-X-TWITCH-ELAPSED-SECS:100.0\n"+`#EXT-X-DATERANGE:ID="stitched-ad-9",CLASS="twitch-stitched-ad",`+
+			`START-DATE="`+at.Format(time.RFC3339Nano)+`",DURATION=4.0`+"\n", 1)
+	p := parse(text)
+	if !p.needsBackup() || p.segments[1].ad() || !p.segments[2].ad() || !p.segments[3].ad() {
+		t.Fatalf("marks %v %v %v %v", p.segments[0].ad(), p.segments[1].ad(), p.segments[2].ad(),
+			p.segments[3].ad())
+	}
+}
+
+func TestAnAllAdListRepeatsTheLastCleanOneBrieflyThenPlays(t *testing.T) {
+	now := base
+	leaks := 0
+	b := &Blocker{Block: true, Leak: func() { leaks++ }, Now: func() time.Time { return now }}
+	ctx := context.Background()
+	read(t, b.Rewrite(ctx, "", []byte(build(10, 0, "llll", "main"))))
+	now = now.Add(2 * time.Second)
+	held := read(t, b.Rewrite(ctx, "", []byte(build(12, 2, "aaaa", "main"))))
+	if leaks != 0 || uris(held) != "s0.ts s1.ts s2.ts s3.ts" {
+		t.Fatalf("held %s, leaks %d", uris(held), leaks)
+	}
+	now = now.Add(staleFor)
+	all := read(t, b.Rewrite(ctx, "", []byte(build(14, 4, "aaaa", "main"))))
+	if leaks != 1 || len(all.Segments) == 0 {
+		t.Fatalf("after %v the ad must play: %d segments, leaks %d", staleFor, len(all.Segments), leaks)
+	}
+}
+
+func TestAStartingAdWithoutStandInPlaysOnceTheStreamStopsMoving(t *testing.T) {
+	now := base
+	leaks := 0
+	b := &Blocker{Block: true, Leak: func() { leaks++ }, Now: func() time.Time { return now },
+		Backup: func(context.Context) (string, error) { return "", errNoBackup }}
+	ctx := context.Background()
+	first := read(t, b.Rewrite(ctx, "", []byte(build(10, 0, "llla", "main"))))
+	if leaks != 0 || uris(first) != "s0.ts s1.ts s2.ts" {
+		t.Fatalf("%s, leaks %d", uris(first), leaks)
+	}
+	now = now.Add(stuckFor)
+	read(t, b.Rewrite(ctx, "", []byte(build(11, 1, "llaa", "main"))))
+	if leaks != 1 {
+		t.Fatalf("a stream with no new segments for %v must let the ad play, leaks %d", stuckFor, leaks)
+	}
+}
+
+func TestAMasterPlaylistPassesUntouched(t *testing.T) {
+	master := "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://a/1.m3u8\n"
+	if got := string((&Blocker{Block: true}).Rewrite(context.Background(), "", []byte(master))); got != master {
+		t.Fatalf("%q", got)
 	}
 }

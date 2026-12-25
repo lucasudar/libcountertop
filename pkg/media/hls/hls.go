@@ -750,7 +750,7 @@ func (s *Stream) media(ctx context.Context, u string) (*playlist.Media, string, 
 	if s.o.Rewrite != nil {
 		body = s.o.Rewrite(ctx, final, body)
 	}
-	pl, err := playlist.Unmarshal(body)
+	pl, err := playlist.Unmarshal(lenient(body))
 	if err != nil {
 		return nil, "", fmt.Errorf("hls: playlist: %w", err)
 	}
@@ -1372,11 +1372,29 @@ func fetchPlaylist(ctx context.Context, master string, o Options) (playlist.Play
 	if err != nil {
 		return nil, err
 	}
-	pl, err := playlist.Unmarshal(body)
+	pl, err := playlist.Unmarshal(lenient(body))
 	if err != nil {
 		return nil, fmt.Errorf("hls: %w", err)
 	}
 	return pl, nil
+}
+
+// lenient drops an #EXT-X-START tag without TIME-OFFSET, which Twitch writes into a
+// playlist that opens with an ad and the parser refuses; without it playback starts at the
+// default position, as the tag would have asked.
+func lenient(body []byte) []byte {
+	if !bytes.Contains(body, []byte("#EXT-X-START:")) {
+		return body
+	}
+	var out [][]byte
+	for _, line := range bytes.Split(body, []byte("\n")) {
+		t := bytes.TrimSpace(line)
+		if bytes.HasPrefix(t, []byte("#EXT-X-START:")) && !bytes.Contains(t, []byte("TIME-OFFSET=")) {
+			continue
+		}
+		out = append(out, line)
+	}
+	return bytes.Join(out, []byte("\n"))
 }
 
 func client(o Options) *http.Client {

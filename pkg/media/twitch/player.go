@@ -2,7 +2,6 @@ package twitch
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -57,6 +56,8 @@ type Player struct {
 	caps    map[string]int
 	upWait  map[string]time.Duration
 	probing map[string]bool
+	stand   *standIns
+	watched string
 }
 
 type playing struct {
@@ -130,7 +131,7 @@ func (p *Player) note(s string) {
 }
 
 func (p *Player) Play(it Item, from time.Duration) error {
-	p.stop(false)
+	p.halt(false, true)
 	err := p.start(it, from, 0)
 	if err != nil {
 		p.o.Output.Failed(err)
@@ -157,8 +158,10 @@ func (p *Player) start(it Item, from time.Duration, tries int) error {
 	slog.Info("twitch play", "item", it.RatingKey, "quality", v.Name, "height", v.Height)
 	b := &Blocker{Block: ch.AdBlock && it.Type == "live"}
 	if b.Block {
-		b.Backup = p.backup(it, v.Name)
+		b.Backup = p.standIn(it, v.Name)
 		b.Leak = func() { slog.Info("twitch ad played through", "channel", it.Login) }
+	} else {
+		p.dropStandIns()
 	}
 	media := cast.Media{
 		ContentID:   v.URL,
@@ -339,50 +342,48 @@ func (p *Player) rewrite(ctx context.Context, u string, body []byte) []byte {
 	return b.Rewrite(ctx, u, body)
 }
 
-func (p *Player) backup(it Item, quality string) func(context.Context) (string, error) {
-	var (
-		mu  sync.Mutex
-		url string
-		at  time.Time
-	)
-	return func(ctx context.Context) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		for range 2 {
-			if url == "" || time.Since(at) > backupLife {
-				url = ""
-				for _, player := range []string{backupPlayer, lastPlayer} {
-					vs, err := p.client.Variants(ctx, it, player)
-					if err != nil || len(vs) == 0 {
-						continue
-					}
-					v := Pick(vs, quality, p.tallest())
-					url, at = v.URL, time.Now()
-					slog.Info("twitch ad stand-in", "channel", it.Login, "player", player,
-						"quality", v.Name)
-					break
-				}
-				if url == "" {
-					return "", errNoBackup
-				}
-			}
-			text, _, err := p.client.fetchText(ctx, url)
-			if err == nil {
-				if q := parse(text); q.clean() {
-					return text, nil
-				}
-			}
-			url = ""
-		}
-		return "", errNoBackup
+// standIn returns the ad stand-in for a channel, keeping its warm sessions across reloads
+// of the same channel.
+func (p *Player) standIn(it Item, quality string) func(context.Context) (string, error) {
+	p.mu.Lock()
+	p.watched = quality
+	st := p.stand
+	if st != nil && st.item.Login != it.Login {
+		st.close()
+		st = nil
+	}
+	if st == nil {
+		st = newStandIns(p.client, it, func() (string, int) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.watched, p.tallest()
+		})
+		p.stand = st
+	}
+	p.mu.Unlock()
+	st.warm()
+	return st.get
+}
+
+func (p *Player) dropStandIns() {
+	p.mu.Lock()
+	st := p.stand
+	p.stand = nil
+	p.mu.Unlock()
+	if st != nil {
+		st.close()
 	}
 }
 
-var errNoBackup = errors.New("twitch: no ad-free playlist")
-
 func (p *Player) Stop() { p.stop(true) }
 
-func (p *Player) stop(halt bool) {
+func (p *Player) stop(halt bool) { p.halt(halt, false) }
+
+// halt ends what plays; a reload of the same channel keeps its warm stand-ins.
+func (p *Player) halt(halt, reload bool) {
+	if !reload {
+		p.dropStandIns()
+	}
 	p.mu.Lock()
 	player, now := p.player, p.playing
 	p.playing, p.blocker = nil, nil
