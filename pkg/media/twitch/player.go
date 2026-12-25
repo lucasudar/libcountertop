@@ -230,6 +230,7 @@ const (
 	judgeLeast  = 100
 	dropsMost   = 0.15
 	dropsSmooth = 0.02
+	swapQuiet   = 20 * time.Second
 	upFirst     = 2 * time.Minute
 	upLongest   = 30 * time.Minute
 )
@@ -238,6 +239,12 @@ func (p *Player) played(shown, dropped int) {
 	p.mu.Lock()
 	now := p.playing
 	if now == nil || !now.auto || now.stepping || time.Since(now.began) < settleTime {
+		p.mu.Unlock()
+		return
+	}
+	if b := p.blocker; b != nil && time.Since(b.Swapped()) < swapQuiet {
+		now.winAt = time.Time{}
+		now.smoothSince = time.Time{}
 		p.mu.Unlock()
 		return
 	}

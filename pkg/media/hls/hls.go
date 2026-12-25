@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1379,9 +1380,9 @@ func fetchPlaylist(ctx context.Context, master string, o Options) (playlist.Play
 	return pl, nil
 }
 
-// lenient drops an #EXT-X-START tag without TIME-OFFSET, which Twitch writes into a
-// playlist that opens with an ad and the parser refuses; without it playback starts at the
-// default position, as the tag would have asked.
+// lenient drops an #EXT-X-START tag without a TIME-OFFSET, or with a zero one: Twitch writes
+// TIME-OFFSET=0 into a playlist that opens with an ad, which the parser refuses as missing.
+// Without the tag playback starts at the default position, which is what zero asks for.
 func lenient(body []byte) []byte {
 	if !bytes.Contains(body, []byte("#EXT-X-START:")) {
 		return body
@@ -1389,12 +1390,23 @@ func lenient(body []byte) []byte {
 	var out [][]byte
 	for _, line := range bytes.Split(body, []byte("\n")) {
 		t := bytes.TrimSpace(line)
-		if bytes.HasPrefix(t, []byte("#EXT-X-START:")) && !bytes.Contains(t, []byte("TIME-OFFSET=")) {
+		if bytes.HasPrefix(t, []byte("#EXT-X-START:")) && !startOffset(t) {
 			continue
 		}
 		out = append(out, line)
 	}
 	return bytes.Join(out, []byte("\n"))
+}
+
+var startAt = regexp.MustCompile(`TIME-OFFSET=(-?[\d.]+)`)
+
+func startOffset(tag []byte) bool {
+	m := startAt.FindSubmatch(tag)
+	if m == nil {
+		return false
+	}
+	f, err := strconv.ParseFloat(string(m[1]), 64)
+	return err == nil && f != 0
 }
 
 func client(o Options) *http.Client {

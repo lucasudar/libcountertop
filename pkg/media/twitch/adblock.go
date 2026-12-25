@@ -213,6 +213,21 @@ type Blocker struct {
 	heldAt    time.Time
 	tail      string
 	tailSince time.Time
+	swapped   time.Time
+}
+
+// Swapped is when an ad was last replaced, held over or let through; the picture can stutter
+// around it, which says nothing about the connection.
+func (b *Blocker) Swapped() time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.swapped
+}
+
+func (b *Blocker) mark() {
+	b.mu.Lock()
+	b.swapped = b.now()
+	b.mu.Unlock()
 }
 
 func (b *Blocker) now() time.Time {
@@ -258,6 +273,7 @@ func (b *Blocker) unad(ctx context.Context, p mediaPlaylist) mediaPlaylist {
 		text, err := b.Backup(ctx)
 		if err == nil {
 			if q := parse(text); q.usable() {
+				b.mark()
 				return q.stripped()
 			}
 		}
@@ -269,6 +285,7 @@ func (b *Blocker) unad(ctx context.Context, p mediaPlaylist) mediaPlaylist {
 	b.mu.Unlock()
 	if all {
 		if len(held.segments) > 0 && now.Sub(heldAt) < staleFor {
+			b.mark()
 			return held
 		}
 		b.leak()
@@ -299,6 +316,7 @@ func (b *Blocker) hold(p mediaPlaylist) {
 }
 
 func (b *Blocker) leak() {
+	b.mark()
 	if b.Leak != nil {
 		b.Leak()
 	}

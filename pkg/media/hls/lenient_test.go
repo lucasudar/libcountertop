@@ -1,6 +1,7 @@
 package hls
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/bluenviron/gohlslib/v2/pkg/playlist"
@@ -14,6 +15,10 @@ func TestAStartTagWithoutOffsetIsDropped(t *testing.T) {
 	}
 	if _, err := playlist.Unmarshal(lenient(body)); err != nil {
 		t.Fatalf("still refused: %v", err)
+	}
+	zero := []byte(strings.Replace(string(body), "PRECISE=YES", "TIME-OFFSET=0", 1))
+	if _, err := playlist.Unmarshal(lenient(zero)); err != nil {
+		t.Fatalf("a zero offset is still refused: %v", err)
 	}
 	kept := []byte("#EXTM3U\n#EXT-X-START:TIME-OFFSET=-3\n")
 	if string(lenient(kept)) != string(kept) {
