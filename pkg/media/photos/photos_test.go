@@ -565,9 +565,26 @@ func TestASmallSelectionRepeatsInsteadOfStalling(t *testing.T) {
 	}
 }
 
+func TestASmallSelectionIsNotAskedForOnEveryStep(t *testing.T) {
+	const photos, steps = 200, 6
+	srv := &server{version: "v3.3.1", key: "k", assets: 40}
+	l, _ := library(t, on(schema.Immich{Server: srv.start(t), Key: "k"}), t.TempDir())
+	for range photos {
+		for range steps {
+			l.step(context.Background())
+		}
+		shownIDs(t, l, 1)
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if n := len(srv.searches); n > photos/10 {
+		t.Errorf("%d searches for %d photos out of a selection of %d", n, photos, srv.assets)
+	}
+}
+
 func TestShownPicturesAreRememberedAcrossARestart(t *testing.T) {
 	dir := t.TempDir()
-	srv := &server{version: "v3.3.1", key: "k", assets: 6}
+	srv := &server{version: "v3.3.1", key: "k", assets: 20}
 	url := srv.start(t)
 	l, _ := library(t, on(schema.Immich{Server: url, Key: "k"}), dir)
 	l.mu.Lock()

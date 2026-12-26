@@ -25,11 +25,8 @@ const (
 	index      = "index.json"
 	history    = "shown.json"
 	bytesMost  = 48 << 20
-	// remember is how many shown photos are kept out of new draws, so a large library
-	// does not bring the same picture back within hours. It is written every saveShown
-	// pictures, not on each one, to spare the flash.
-	remember  = 2000
-	saveShown = 60
+	remember   = 2000
+	saveShown  = 60
 )
 
 type Status int
@@ -112,8 +109,6 @@ type Library struct {
 	fresh int
 }
 
-// indexFile is the index file: the cached pictures and how far into them the frame got,
-// so a restart goes on from there instead of showing them all again.
 type indexFile struct {
 	Next  int     `json:"next"`
 	Ready []entry `json:"ready"`
@@ -247,7 +242,7 @@ func (l *Library) step(ctx context.Context) {
 	}
 }
 
-// remember notes a shown picture. Called with mu held.
+// remember is called with mu held.
 func (l *Library) remember(e entry) {
 	key := e.Source + "/" + e.ID
 	if l.known[key] {
@@ -334,10 +329,8 @@ func (l *Library) draw(ctx context.Context, f *feed, cfg schema.Photos) {
 		return out
 	}
 	newFront, newBack := keep(front), keep(back)
-	if len(newFront)+len(newBack)+len(f.deck) == 0 {
-		// Everything drawn was shown lately: the selection is smaller than what is
-		// remembered, so let it repeat rather than stall.
-		newBack = again
+	if len(newFront)+len(newBack)+len(f.deck) < l.o.Keep {
+		newBack = append(newBack, again...)
 	}
 	f.deck = append(append(newFront, f.deck...), newBack...)
 }
