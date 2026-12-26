@@ -19,9 +19,7 @@ const (
 	watchEvery = time.Second
 	reloads    = 3
 	resumeEdge = 15 * time.Second
-	// A live picture that stops moving this long, not paused, is reloaded: nothing else
-	// notices a decoder or a playlist stuck on an ad switch.
-	frozenFor = 10 * time.Second
+	frozenFor  = 10 * time.Second
 )
 
 type PlayerOptions struct {
@@ -90,6 +88,16 @@ func (n *playing) position() time.Duration {
 	return n.at
 }
 
+func (n *playing) frozen(paused bool, at time.Time) bool {
+	if n.shownAt.IsZero() {
+		return false
+	}
+	if paused {
+		n.shownAt = at
+	}
+	return at.Sub(n.shownAt) > frozenFor
+}
+
 func NewPlayer(o PlayerOptions, c *Client, choices func() Choices) *Player {
 	p := &Player{o: o, client: c, choices: choices, resumes: map[string]time.Duration{},
 		caps: map[string]int{}, upWait: map[string]time.Duration{}, probing: map[string]bool{}}
@@ -137,12 +145,21 @@ func (p *Player) note(s string) {
 }
 
 func (p *Player) Play(it Item, from time.Duration) error {
-	p.halt(false, true)
+	p.halt(false, p.standsInFor(it))
 	err := p.start(it, from, 0)
 	if err != nil {
+		if p.standsInFor(it) {
+			p.dropStandIns()
+		}
 		p.o.Output.Failed(err)
 	}
 	return err
+}
+
+func (p *Player) standsInFor(it Item) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stand != nil && p.stand.item.Login == it.Login
 }
 
 func (p *Player) start(it Item, from time.Duration, tries int) error {
@@ -360,8 +377,6 @@ func (p *Player) rewrite(ctx context.Context, u string, body []byte) []byte {
 
 var errFrozen = errors.New("twitch: the picture stopped moving")
 
-// standIn returns the ad stand-in for a channel, keeping its warm sessions across reloads
-// of the same channel.
 func (p *Player) standIn(it Item, quality string) func(context.Context) (string, error) {
 	p.mu.Lock()
 	p.watched = quality
@@ -491,11 +506,12 @@ func (p *Player) follow(ctx context.Context, player *urlplayer.Player, now *play
 		case <-tick.C:
 		}
 		err := player.Failed()
-		if err == nil && seen && now.item.Type == "live" && !player.Paused() {
+		if err == nil && seen && now.item.Type == "live" {
+			paused := player.Paused()
 			p.mu.Lock()
-			still := !now.shownAt.IsZero() && time.Since(now.shownAt) > frozenFor
+			frozen := now.frozen(paused, time.Now())
 			p.mu.Unlock()
-			if still {
+			if frozen {
 				err = errFrozen
 			}
 		}
@@ -506,7 +522,7 @@ func (p *Player) follow(ctx context.Context, player *urlplayer.Player, now *play
 			slog.Warn("twitch play", "item", now.item.RatingKey, "err", err)
 			tries := now.tries
 			if time.Since(now.began) > time.Minute {
-				tries = 0 // a stream that played a while is not failing to start
+				tries = 0
 			}
 			if now.item.Type == "live" && tries < reloads {
 				p.mu.Lock()

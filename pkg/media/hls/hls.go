@@ -1380,9 +1380,7 @@ func fetchPlaylist(ctx context.Context, master string, o Options) (playlist.Play
 	return pl, nil
 }
 
-// lenient drops an #EXT-X-START tag without a TIME-OFFSET, or with a zero one: Twitch writes
-// TIME-OFFSET=0 into a playlist that opens with an ad, which the parser refuses as missing.
-// Without the tag playback starts at the default position, which is what zero asks for.
+// Twitch writes TIME-OFFSET=0 into a playlist that opens with an ad, and gohlslib refuses it as missing.
 func lenient(body []byte) []byte {
 	if !bytes.Contains(body, []byte("#EXT-X-START:")) {
 		return body

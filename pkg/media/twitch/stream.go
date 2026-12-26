@@ -47,8 +47,6 @@ func (c *Client) token(ctx context.Context, it Item, player string) (access, err
 	return t, nil
 }
 
-// tokenAs asks for one playback token: with the account or anonymously, and for a
-// platform when given (the query that honours platform needs its own hash).
 func (c *Client) tokenAs(
 	ctx context.Context,
 	it Item,

@@ -14,12 +14,8 @@ import (
 const (
 	sameAt     = 600 * time.Millisecond
 	remembered = 400
-
-	// With no clean stand-in, the last clean playlist may be repeated this long while an ad
-	// fills the whole list, and a starting ad may be filtered this long without new stream
-	// segments; after that the ad plays (muted by the caller) rather than freezing the picture.
-	staleFor = 8 * time.Second
-	stuckFor = 4 * time.Second
+	staleFor   = 8 * time.Second
+	stuckFor   = 4 * time.Second
 )
 
 type segment struct {
@@ -48,8 +44,7 @@ var (
 	rangeDuration = regexp.MustCompile(`(?:^|,)(?:DURATION|PLANNED-DURATION)="?([\d.]+)"?`)
 )
 
-// stitchedAd reads an #EXT-X-DATERANGE line Twitch puts around an ad; some ad segments are
-// titled "live", so the range is what gives them away.
+// Twitch titles some ad segments "live" and puts an #EXT-X-DATERANGE around the ad.
 func stitchedAd(line string) (span, bool) {
 	if !strings.Contains(strings.ToLower(line), "stitched-ad") {
 		return span{}, false
@@ -127,7 +122,6 @@ func parse(text string) mediaPlaylist {
 }
 
 // Twitch titles live segments "live" and ads after the advertiser; past broadcasts have none.
-// A segment inside a stitched-ad date range is an ad whatever its title.
 func (s segment) ad() bool { return s.marked || (s.title != "" && s.title != "live") }
 
 func (p mediaPlaylist) ads() (ads, live int, late bool) {
@@ -149,8 +143,6 @@ func (p mediaPlaylist) needsBackup() bool {
 	return ads > 0 && (late || live == 0)
 }
 
-// usable says a stand-in playlist can replace an ad: it has stream segments and no ad
-// starting or filling it. Leftover ad segments at its start are dropped by stripped.
 func (p mediaPlaylist) usable() bool {
 	_, live, _ := p.ads()
 	return live > 0 && !p.needsBackup()
@@ -196,8 +188,7 @@ type Blocker struct {
 	Backup func(ctx context.Context) (string, error)
 	Block  bool
 	Leak   func()
-	// Now is the clock, for tests.
-	Now func() time.Time
+	Now    func() time.Time
 
 	mu    sync.Mutex
 	seen  []stamp
@@ -211,8 +202,7 @@ type Blocker struct {
 	swapped   time.Time
 }
 
-// Swapped is when an ad was last replaced, held over or let through; the picture can stutter
-// around it, which says nothing about the connection.
+// Swapped is when an ad was last replaced, held over or let through.
 func (b *Blocker) Swapped() time.Time {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -259,7 +249,6 @@ func (b *Blocker) unad(ctx context.Context, p mediaPlaylist) mediaPlaylist {
 	}
 	need, all := late || live == 0, live == 0
 	if !need {
-		// The ad is ending: only its last segments lead the list.
 		p = p.stripped()
 		b.hold(p)
 		return p

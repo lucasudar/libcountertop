@@ -11,11 +11,7 @@ import (
 	"github.com/ygelfand/libcountertop/pkg/runtime/safe"
 )
 
-// Stand-ins follow twitch-lite-webos: every new playback session opens with its own ad
-// (about 26 s), so asking for a fresh one when a mid-roll starts brings that ad along.
-// The sessions are opened with the stream instead, kept even while they carry their own
-// ad, and read every warmEvery, so they are already clean when one is needed. Only a
-// session whose playlist Twitch refuses is thrown away.
+// Every new Twitch playback session opens with its own ad of about 26 s.
 const (
 	warmEvery   = 8 * time.Second
 	standBudget = 4 * time.Second
@@ -135,7 +131,6 @@ func (s *standIns) session(ctx context.Context, i int) ([]Variant, error) {
 	s.mu.Unlock()
 
 	k := s.kinds[i]
-	// Opened on its own clock: a caller giving up must not leave a half-made session.
 	octx, cancel := context.WithTimeout(context.Background(), callTime)
 	t, err := s.client.tokenAs(octx, s.item, k.player, k.platform, k.platform != "")
 	var vs []Variant
@@ -143,7 +138,9 @@ func (s *standIns) session(ctx context.Context, i int) ([]Variant, error) {
 		vs, err = s.client.master(octx, s.item, t)
 	}
 	cancel()
+	s.mu.Lock()
 	se.vs, se.err, se.at = vs, err, time.Now()
+	s.mu.Unlock()
 	close(se.pending)
 	if err != nil {
 		slog.Debug(
@@ -155,7 +152,6 @@ func (s *standIns) session(ctx context.Context, i int) ([]Variant, error) {
 			"err",
 			err,
 		)
-		// A kind Twitch refuses is not asked for again right away.
 		time.AfterFunc(refusedWait, func() { s.forget(i, se) })
 		select {
 		case <-ctx.Done():
@@ -186,7 +182,6 @@ func (s *standIns) list(ctx context.Context, i int) (string, bool, error) {
 	same := v.Name == name
 	text, code, err := s.client.fetchText(ctx, v.URL)
 	if err != nil {
-		// Only a refused URL ends the session: a network blip must not restart its ad.
 		if code >= 400 && code < 500 {
 			s.mu.Lock()
 			if se := s.sessions[i]; se != nil && se.vs != nil && sameVariants(se.vs, vs) {
@@ -211,10 +206,7 @@ func clean(text string) bool {
 	return parse(text).usable()
 }
 
-// get returns a clean stand-in playlist within standBudget. All sessions are read at once
-// and the clean one reaching furthest into the stream wins: the sessions sit at different
-// distances behind the live edge, and one a few seconds behind the main playlist leaves
-// the player waiting on a segment it does not have yet.
+// Twitch's sessions sit at different distances behind the live edge.
 func (s *standIns) get(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, standBudget)
 	defer cancel()
@@ -247,7 +239,6 @@ func (s *standIns) get(ctx context.Context) (string, error) {
 				best = a
 			}
 			if best.i >= 0 && settle == nil {
-				// A slow session must not hold the playlist up for long.
 				settle = time.After(settleWait)
 			}
 			continue
@@ -270,8 +261,7 @@ func (s *standIns) get(ctx context.Context) (string, error) {
 	return best.text, nil
 }
 
-// better prefers a stand-in in the quality being watched: a decoder switching between
-// 1080p and the 360p previews mid-stream can stall. Among equals, the freshest wins.
+// A decoder switching between 1080p and the 360p previews mid-stream can stall.
 func better(same bool, at time.Time, bestSame bool, bestAt time.Time) bool {
 	if same != bestSame {
 		return same
